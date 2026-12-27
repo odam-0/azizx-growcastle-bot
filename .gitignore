@@ -1,0 +1,8 @@
+config.json
+*.lock
+__pycache__/
+*.pyc
+.venv/
+venv/
+screenshots/
+*.log
