@@ -84,6 +84,7 @@ python growcastle_bot.py                    # uses config.json
 python growcastle_bot.py --instance "Acc 2" # another instance, same config
 python growcastle_bot.py --ldplayer "D:\LDPlayer\LDPlayer9"
 python growcastle_bot.py --list             # show instance names and exit
+python growcastle_bot.py --reports off      # error reports: on or off
 ```
 
 **Two accounts at once:** open two terminals and run one copy per instance
@@ -134,6 +135,11 @@ A background thread hashes screenshots and warns you when the screen stops chang
 - [grow-castle-progress-tracker](https://github.com/miglioDev/grow-castle-progress-tracker):
   a separate, open-source progress tracker for Grow Castle by another author.
   It is not part of this repo, but it works well alongside the bot.
+
+## Terms and privacy
+
+By downloading or installing you accept the [terms of use](TERMS.md). The program can send the author a report when an error happens. It asks
+first and sends nothing until you say yes. A report has no name, no files and no paths; [PRIVACY.md](PRIVACY.md) lists what is in it.
 
 ## License
 

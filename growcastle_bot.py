@@ -60,6 +60,10 @@ import threading
 
 from PIL import Image
 
+import error_reports
+
+VERSION = "1.1.0"
+
 # =============================================================================
 # Core config
 # =============================================================================
@@ -88,7 +92,11 @@ def _load_config():
     ap.add_argument("--instance", help="LDPlayer instance name (overrides config.json)")
     ap.add_argument("--ldplayer", help="LDPlayer install folder (overrides config.json)")
     ap.add_argument("--list", action="store_true", help="print LDPlayer instance names and exit")
+    ap.add_argument("--reports", choices=["on", "off"], help="send error reports to the author (see PRIVACY.md), then exit")
     args, _ = ap.parse_known_args()
+    if args.reports:
+        error_reports.allow(args.reports == "on")
+        raise SystemExit(f"Error reports are {args.reports}.")
     if args.instance:
         cfg["instance_name"] = args.instance
     if args.ldplayer:
@@ -352,7 +360,7 @@ def _find_ldplayer_index(name):
         parts = line.split(",")
         if len(parts) >= 2 and parts[1].strip().lower() == name.strip().lower():
             return int(parts[0])
-    raise RuntimeError(f"LDPlayer instance '{name}' not found (not in `ldconsole list2`). "
+    raise error_reports.SetupError(f"LDPlayer instance '{name}' not found (not in `ldconsole list2`). "
                        f"Check \"instance_name\" in config.json - it must match the name in LDMultiPlayer.")
 
 
@@ -385,7 +393,7 @@ def _resolve_adb_serial(index):
             if line.endswith("\tdevice"):
                 return line.split("\t")[0]
         time.sleep(1)
-    raise RuntimeError("Could not find the ADB serial (`adb devices` returned nothing). Is ADB enabled in LDPlayer settings?")
+    raise error_reports.SetupError("Could not find the ADB serial (`adb devices` returned nothing). Is ADB enabled in LDPlayer settings?")
 
 
 def setup_device():
@@ -1134,6 +1142,7 @@ def main():
                 raise
             except Exception as e:
                 print(f"[WARN] Unexpected error ({e}) - not stopping, continuing...")
+                error_reports.report(e, VERSION)
                 time.sleep(2)
     except KeyboardInterrupt:
         print("\nStopped.")
@@ -1154,9 +1163,11 @@ if __name__ == "__main__":
     if CONFIG.get("_list"):
         list_instances()
         sys.exit(0)
+    error_reports.ask_once()
     try:
         main()
-    except Exception:
+    except Exception as e:
         import traceback
         traceback.print_exc()
+        error_reports.report(e, VERSION, crash=True)
         input("\nAn error occurred (see above). Press Enter to exit...")

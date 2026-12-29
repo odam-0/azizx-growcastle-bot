@@ -1,4 +1,5 @@
 config.json
+reports.txt
 *.lock
 __pycache__/
 *.pyc
