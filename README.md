@@ -1,4 +1,4 @@
-# Grow Castle Auto-Bot (LDPlayer)
+# Azizx Grow Castle Auto-Bot (LDPlayer)
 
 A Python script that plays the battle part of **Grow Castle** for you on the
 LDPlayer Android emulator. It uses ADB to tap the screen and to take
@@ -39,7 +39,7 @@ See [ROADMAP.md](ROADMAP.md) for the planned features.
 1. **Download** this repo: green **Code** button, then **Download ZIP**, then unzip it.
    You can also clone it:
    ```
-   git clone https://github.com/odam-0/growcastle-bot.git
+   git clone https://github.com/odam-0/azizx-growcastle-bot.git
    ```
 2. **LDPlayer settings:** open your instance, go to *Settings*, then *Other settings*,
    and set **ADB debugging** to *Open local connection*. Restart the instance.
