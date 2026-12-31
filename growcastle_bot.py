@@ -62,11 +62,13 @@ from PIL import Image
 
 import error_reports
 import settings
+from session import Session
 
 VERSION = "1.1.0"
 
 log = logging.getLogger("growcastle")
 log.setLevel(logging.DEBUG)
+session = Session()  # started again in main()
 
 # =============================================================================
 # Core config
@@ -592,6 +594,7 @@ def check_for_chest_bonus():
     if pt:
         log.info(f"Bonus chest (gold/diamond) found at {pt} - tapping.")
         tap(*pt)
+        session.add("chests")
         time.sleep(0.3)
 
 
@@ -836,6 +839,7 @@ def maybe_use_smith():
         if _low_hp_streak >= 2:
             log.info(f"HP {pct:.1f}% (< {HP_LOW_THRESHOLD_PCT}%) - using Smith (REPAIR).")
             tap(*SMITH_TAP_POINT)
+            session.add("repairs")
             _low_hp_streak = 0
     else:
         _low_hp_streak = 0
@@ -925,6 +929,7 @@ def maybe_spend_diamonds():
     time.sleep(0.3)
     tap(*HEROES_PANEL_CLOSE)
     time.sleep(0.3)
+    session.add("diamond upgrades")
 
 
 # =============================================================================
@@ -1052,7 +1057,8 @@ def ensure_battle():
     log.info("Not on the battle screen (match ended or a panel is open) - trying to get back in...")
     for attempt in range(1, MAX_RECOVERY_ATTEMPTS + 1):
         if FEATURES["diamond_game"] and time.time() >= _diamond_retry_after and looks_like_diamond_game():
-            handle_diamond_game()
+            if handle_diamond_game():
+                session.add("diamond games")
             if in_battle():
                 log.info(f"Back in battle (attempt {attempt}).")
                 return True
@@ -1120,6 +1126,7 @@ def freeze_watcher(stop_flag):
             if same_since is None:
                 same_since = now
             elif now - same_since >= FREEZE_SECONDS:
+                session.add("freeze warnings")
                 log.warning(f"Screen has not changed for {int(now - same_since)}s - the game may be frozen or lagging. The bot keeps trying...")
                 same_since = now  # avoid spamming every check
         else:
@@ -1132,6 +1139,7 @@ def freeze_watcher(stop_flag):
 # Main loop
 # =============================================================================
 def main():
+    global session
     lock_handle = acquire_control_lock()  # noqa: F841 - held for process lifetime, releases on exit
     log_to_file()
     setup_device()
@@ -1146,16 +1154,19 @@ def main():
     watcher = threading.Thread(target=freeze_watcher, args=(stop_flag,), daemon=True)
     watcher.start()
 
-    cycle = 0
+    session = Session()
     try:
         while True:
             try:
                 if FEATURES["diamond_upgrade"]:
                     maybe_spend_diamonds()
 
-                if not ensure_battle():
-                    time.sleep(3)
-                    continue
+                was_in_battle = in_battle()
+                if not was_in_battle:
+                    if not ensure_battle():
+                        time.sleep(3)
+                        continue
+                    session.add("returns to battle")
 
                 scrub_popups()
                 if FEATURES["smith"]:
@@ -1167,9 +1178,9 @@ def main():
                     tap(x, y)
                     time.sleep(TAP_DELAY)
 
-                cycle += 1
-                if cycle % 20 == 0:
-                    log.info(f"{cycle} cycles done")
+                session.add("cycles")
+                if session.counts["cycles"] % 20 == 0:
+                    log.info(session.summary())
             except KeyboardInterrupt:
                 raise
             except Exception as e:
@@ -1178,7 +1189,7 @@ def main():
                 error_reports.report(e, VERSION)
                 time.sleep(2)
     except KeyboardInterrupt:
-        log.info("Stopped.")
+        log.info(f"Stopped. This session: {session.summary()}")
         stop_flag["stop"] = True
         sys.exit(0)
 

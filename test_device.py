@@ -7,6 +7,7 @@ from unittest import mock
 
 import growcastle_bot as bot
 from error_reports import SetupError
+from session import Session
 
 
 class Device(unittest.TestCase):
@@ -60,6 +61,19 @@ class Log(unittest.TestCase):
                 text = f.read()
         self.assertIn("INFO 45% is fine", text)
         self.assertIn("ValueError: broken frame", text)
+
+
+class SessionCounts(unittest.TestCase):
+    def test_summary(self):
+        s = Session()
+        s.started -= 3 * 3600 + 5 * 60
+        self.assertEqual(s.summary(), "3 h 5 min, 0 cycles")
+        s.add("cycles")
+        s.add("chests")
+        s.add("chests")
+        self.assertEqual(s.summary(), "3 h 5 min, 1 cycles, 2 chests")
+        with self.assertRaises(ValueError):
+            s.add("chest")
 
 
 if __name__ == "__main__":
