@@ -737,7 +737,7 @@ def _find_char_boxes(band_gray):
 def _norm_slice_bits(band_gray, a, b):
     d = band_gray.crop((a, 0, b, band_gray.height))
     d = _contrast_stretch(d).resize(DIGIT_NORM_SIZE)
-    return [1 if (p > 190 or p < 70) else 0 for p in d.getdata()]
+    return [1 if (p > 190 or p < 70) else 0 for p in d.tobytes()]  # one byte is one grey pixel
 
 
 def _classify_digit(bits):

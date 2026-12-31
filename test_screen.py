@@ -118,6 +118,21 @@ class BigScreen(Screen):
         self.assertEqual(bot.BATTLE_BUTTON, (1500, 788))
 
 
+class Digits(unittest.TestCase):
+    def test_every_template_reads_as_its_own_digit(self):
+        w, h = bot.DIGIT_NORM_SIZE
+        for digit, templates in bot.DIGIT_TEMPLATES.items():
+            for bits in templates:
+                img = Image.new("L", (w, h), 128)
+                # ink is the white core or the black outline of a digit
+                img.putdata([(255 if i % 2 else 0) if bit else 128 for i, bit in enumerate(bits)])
+                self.assertEqual(bot._classify_digit(bot._norm_slice_bits(img, 0, w)), (digit, 0))
+
+    def test_no_guess_at_other_resolutions(self):
+        bot.scale_to(1280, 720)
+        self.assertIsNone(bot.read_stat_number(bot.HP_REGION))
+
+
 class Smith(unittest.TestCase):
     def play(self, *hp):
         """Feeds these HP readings to the bot and returns how often Smith was used."""
