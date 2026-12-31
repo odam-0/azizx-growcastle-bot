@@ -1,3 +1,6 @@
+import logging
+import os
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -39,6 +42,24 @@ class Device(unittest.TestCase):
     def test_nothing_connected(self):
         with self.assertRaises(SetupError):
             self.resolve(0, "", [])
+
+
+class Log(unittest.TestCase):
+    def test_file_per_instance_with_the_details_of_errors(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(bot, "SCRIPT_DIR", folder), \
+                mock.patch.object(bot, "INSTANCE_NAME", "Acc 2"), mock.patch.object(bot.log, "handlers", []):
+            bot.log_to_file()
+            bot.log.info("45% is fine")
+            try:
+                raise ValueError("broken frame")
+            except ValueError:
+                bot.log.debug("Details:", exc_info=True)
+            logging.Handler.close(bot.log.handlers[0])
+            bot.log.handlers[0].stream.close()
+            with open(os.path.join(folder, "growcastle_bot_Acc_2.log"), encoding="utf-8") as f:
+                text = f.read()
+        self.assertIn("INFO 45% is fine", text)
+        self.assertIn("ValueError: broken frame", text)
 
 
 if __name__ == "__main__":

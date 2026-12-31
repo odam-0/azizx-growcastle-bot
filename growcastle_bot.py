@@ -47,6 +47,8 @@ How it works:
 """
 
 import io
+import logging
+import logging.handlers
 import msvcrt
 import os
 import re
@@ -62,6 +64,9 @@ import error_reports
 import settings
 
 VERSION = "1.1.0"
+
+log = logging.getLogger("growcastle")
+log.setLevel(logging.DEBUG)
 
 # =============================================================================
 # Core config
@@ -298,11 +303,29 @@ def color_close(a, b, tol=20):
 # reason (Ctrl+C, crash, closed window), then takes over automatically.
 # =============================================================================
 LOCK_RETRY_SECONDS = 2
+LOG_BYTES = 1_000_000  # then the log starts anew and one old file is kept
 
 
 def instance_file(prefix, suffix):
     """A file next to the script that belongs to the current instance only."""
     return os.path.join(SCRIPT_DIR, prefix + re.sub(r"[^A-Za-z0-9_-]", "_", INSTANCE_NAME) + suffix)
+
+
+def log_to_console():
+    console = logging.StreamHandler(sys.stdout)
+    console.setLevel(logging.INFO)
+    console.setFormatter(logging.Formatter("[%(levelname)s] %(message)s"))
+    log.addHandler(console)
+
+
+def log_to_file():
+    """Everything also goes to growcastle_bot_<instance>.log, so a whole night can be
+    read later. Only for the copy that holds the control lock: Windows cannot
+    rename a log that a second copy has open."""
+    file = logging.handlers.RotatingFileHandler(
+        instance_file("growcastle_bot_", ".log"), maxBytes=LOG_BYTES, backupCount=1, encoding="utf-8")
+    file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    log.addHandler(file)
 
 
 def acquire_control_lock():
@@ -317,11 +340,11 @@ def acquire_control_lock():
             lock_file.seek(0)
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
             if warned:
-                print("[INFO] Control lock released - this copy is now active.")
+                log.info("Control lock released - this copy is now active.")
             return lock_file  # keep open for process lifetime; OS releases the lock on exit/crash
         except OSError:
             if not warned:
-                print(f"[INFO] Another copy is already driving '{INSTANCE_NAME}' - "
+                log.info(f"Another copy is already driving '{INSTANCE_NAME}' - "
                       f"waiting in line (no commands are being sent)...")
                 warned = True
             time.sleep(LOCK_RETRY_SECONDS)
@@ -346,7 +369,7 @@ def _ensure_ldplayer_running(index):
     r = subprocess.run([LDCONSOLE, "isrunning", "--index", str(index)],
                         capture_output=True, text=True, timeout=15)
     if "running" not in r.stdout.strip().lower():
-        print(f"[INFO] Starting {INSTANCE_NAME}...")
+        log.info(f"Starting {INSTANCE_NAME}...")
         subprocess.run([LDCONSOLE, "launch", "--index", str(index)], timeout=15)
         for _ in range(60):
             time.sleep(2)
@@ -400,7 +423,7 @@ def setup_device():
     index = _find_ldplayer_index(INSTANCE_NAME)
     _ensure_ldplayer_running(index)
     DEVICE = _resolve_adb_serial(index)
-    print(f"[INFO] Connected to '{INSTANCE_NAME}' (ADB serial: {DEVICE})")
+    log.info(f"Connected to '{INSTANCE_NAME}' (ADB serial: {DEVICE})")
 
     r = subprocess.run([ADB, "-s", DEVICE, "shell", "wm", "size"],
                         capture_output=True, text=True, timeout=15)
@@ -419,7 +442,7 @@ def scale_to(width, height):
 
     WIDTH, HEIGHT = width, height
     sx, sy = width / CALIBRATED_WIDTH, height / CALIBRATED_HEIGHT
-    print(f"[INFO] Screen size: {width}x{height} (calibrated {CALIBRATED_WIDTH}x{CALIBRATED_HEIGHT}, scale {sx:.3f}x{sy:.3f})")
+    log.info(f"Screen size: {width}x{height} (calibrated {CALIBRATED_WIDTH}x{CALIBRATED_HEIGHT}, scale {sx:.3f}x{sy:.3f})")
 
     TAP_POINTS = [_scale_point(p, sx, sy) for p in TAP_POINTS_BASE]
     BATTLE_BUTTON = _scale_point(BATTLE_BUTTON_BASE, sx, sy)
@@ -449,7 +472,7 @@ def adb(*args, timeout=15):
             capture_output=True, text=True, timeout=timeout
         )
     except Exception as e:
-        print(f"[WARN] adb command failed ({e}) - skipping...")
+        log.warning(f"adb command failed ({e}) - skipping...")
         return None
 
 
@@ -502,7 +525,7 @@ def handle_exit_confirm_if_present():
     except Exception:
         return False
     if color_close(img.getpixel(EXIT_BTN_PIXEL), EXIT_BTN_COLOR):
-        print("[INFO] 'Exit confirm' dialog appeared - tapping CONTINUE (EXIT is never tapped).")
+        log.info("'Exit confirm' dialog appeared - tapping CONTINUE (EXIT is never tapped).")
         tap(*CONTINUE_BTN)
         time.sleep(1)
         return True
@@ -567,7 +590,7 @@ def find_mimic_chest():
 def check_for_chest_bonus():
     pt = find_mimic_chest()
     if pt:
-        print(f"[INFO] Bonus chest (gold/diamond) found at {pt} - tapping.")
+        log.info(f"Bonus chest (gold/diamond) found at {pt} - tapping.")
         tap(*pt)
         time.sleep(0.3)
 
@@ -811,7 +834,7 @@ def maybe_use_smith():
     if pct < HP_LOW_THRESHOLD_PCT:
         _low_hp_streak += 1
         if _low_hp_streak >= 2:
-            print(f"[INFO] HP {pct:.1f}% (< {HP_LOW_THRESHOLD_PCT}%) - using Smith (REPAIR).")
+            log.info(f"HP {pct:.1f}% (< {HP_LOW_THRESHOLD_PCT}%) - using Smith (REPAIR).")
             tap(*SMITH_TAP_POINT)
             _low_hp_streak = 0
     else:
@@ -891,10 +914,10 @@ def maybe_spend_diamonds():
         if opened:
             break
     else:
-        print(f"[INFO] Diamonds at MAX, but the {DIAMOND_HERO_NAME} card did not open (battle animation?) - skipping this cycle.")
+        log.info(f"Diamonds at MAX, but the {DIAMOND_HERO_NAME} card did not open (battle animation?) - skipping this cycle.")
         return
 
-    print(f"[INFO] Diamonds at MAX - upgrading {DIAMOND_HERO_NAME}...")
+    log.info(f"Diamonds at MAX - upgrading {DIAMOND_HERO_NAME}...")
     for _ in range(DIAMOND_MAX_UPGRADE_TAPS):
         tap(*LV_UP_BUTTON)
         time.sleep(0.15)
@@ -955,7 +978,7 @@ def handle_diamond_game():
     immediately just replays the same toast forever without ever reaching
     battle. The caller uses the False return to back off for a while
     instead of hammering this every single recovery attempt."""
-    print("[INFO] 'WHERE IS THE DIAMOND?' mini-game detected - fast scan started (comparing cup motion)...")
+    log.info("'WHERE IS THE DIAMOND?' mini-game detected - fast scan started (comparing cup motion)...")
     tap(*DIAMOND_START_BTN)
     time.sleep(0.25)  # let the shuffle animation actually start
 
@@ -982,7 +1005,7 @@ def handle_diamond_game():
     if frames < 3:
         import random
         guess = random.choice(DIAMOND_CUPS)
-        print(f"[INFO] Not enough frames captured, guessing {guess} (free mini-game, no risk).")
+        log.info(f"Not enough frames captured, guessing {guess} (free mini-game, no risk).")
         tap(*guess)
         time.sleep(1.5)
         return True
@@ -992,7 +1015,7 @@ def handle_diamond_game():
 
     if best_score < DIAMOND_MIN_MOTION_SCORE:
         global _diamond_retry_after
-        print(f"[INFO] 'WHERE IS THE DIAMOND?' is on cooldown (motion score={best_score}, nothing "
+        log.info(f"'WHERE IS THE DIAMOND?' is on cooldown (motion score={best_score}, nothing "
               f"moved) - closing 'TRY AGAIN' and not retrying for {DIAMOND_COOLDOWN_BACKOFF}s.")
         tap(*TRY_AGAIN_TOAST_CLOSE)
         time.sleep(0.3)
@@ -1000,7 +1023,7 @@ def handle_diamond_game():
         return False
 
     cup = DIAMOND_CUPS[best_i]
-    print(f"[INFO] Most-moved cup: {cup} (motion score={best_score}) - tapping it.")
+    log.info(f"Most-moved cup: {cup} (motion score={best_score}) - tapping it.")
     tap(*cup)
     time.sleep(1.5)
     return True
@@ -1026,23 +1049,23 @@ def ensure_battle():
     if in_battle():
         return True
 
-    print("[INFO] Not on the battle screen (match ended or a panel is open) - trying to get back in...")
+    log.info("Not on the battle screen (match ended or a panel is open) - trying to get back in...")
     for attempt in range(1, MAX_RECOVERY_ATTEMPTS + 1):
         if FEATURES["diamond_game"] and time.time() >= _diamond_retry_after and looks_like_diamond_game():
             handle_diamond_game()
             if in_battle():
-                print(f"[INFO] Back in battle (attempt {attempt}).")
+                log.info(f"Back in battle (attempt {attempt}).")
                 return True
 
         if handle_exit_confirm_if_present() and in_battle():
-            print(f"[INFO] Back in battle (attempt {attempt}).")
+            log.info(f"Back in battle (attempt {attempt}).")
             return True
 
         for x, y in CLOSE_BUTTONS:
             tap(x, y)
             time.sleep(0.3)
             if in_battle():
-                print(f"[INFO] Back in battle (attempt {attempt}).")
+                log.info(f"Back in battle (attempt {attempt}).")
                 return True
 
         # Only tap BATTLE_BUTTON if it doesn't look like a bright golden
@@ -1059,17 +1082,17 @@ def ensure_battle():
             tap(*BATTLE_BUTTON)
             time.sleep(1.5)
             if in_battle():
-                print(f"[INFO] Back in battle (attempt {attempt}).")
+                log.info(f"Back in battle (attempt {attempt}).")
                 return True
         else:
-            print("[INFO] Something unknown is where the BATTLE button should be - not tapping it, retrying...")
+            log.info("Something unknown is where the BATTLE button should be - not tapping it, retrying...")
             time.sleep(1)
-    print("[INFO] Could not get back into battle, will retry next cycle.")
+    log.info("Could not get back into battle, will retry next cycle.")
     return False
 
 
 def launch_game():
-    print("Opening Grow Castle...")
+    log.info("Opening Grow Castle...")
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{ACTIVITY}")
     time.sleep(4)
     ensure_battle()
@@ -1097,7 +1120,7 @@ def freeze_watcher(stop_flag):
             if same_since is None:
                 same_since = now
             elif now - same_since >= FREEZE_SECONDS:
-                print(f"[WARN] Screen has not changed for {int(now - same_since)}s - the game may be frozen or lagging. The bot keeps trying...")
+                log.warning(f"Screen has not changed for {int(now - same_since)}s - the game may be frozen or lagging. The bot keeps trying...")
                 same_since = now  # avoid spamming every check
         else:
             same_since = None
@@ -1110,13 +1133,14 @@ def freeze_watcher(stop_flag):
 # =============================================================================
 def main():
     lock_handle = acquire_control_lock()  # noqa: F841 - held for process lifetime, releases on exit
+    log_to_file()
     setup_device()
     launch_game()
 
     off = [name for name, on in FEATURES.items() if not on]
     if off:
-        print(f"[INFO] Switched off in config.json: {', '.join(off)}")
-    print("Bot started. Press Ctrl+C to stop.\n")
+        log.info(f"Switched off in config.json: {', '.join(off)}")
+    log.info("Bot started. Press Ctrl+C to stop.")
 
     stop_flag = {"stop": False}
     watcher = threading.Thread(target=freeze_watcher, args=(stop_flag,), daemon=True)
@@ -1145,15 +1169,16 @@ def main():
 
                 cycle += 1
                 if cycle % 20 == 0:
-                    print(f"... {cycle} cycles done")
+                    log.info(f"{cycle} cycles done")
             except KeyboardInterrupt:
                 raise
             except Exception as e:
-                print(f"[WARN] Unexpected error ({e}) - not stopping, continuing...")
+                log.warning(f"Unexpected error ({e}) - not stopping, continuing...")
+                log.debug("Details:", exc_info=True)  # only in the file
                 error_reports.report(e, VERSION)
                 time.sleep(2)
     except KeyboardInterrupt:
-        print("\nStopped.")
+        log.info("Stopped.")
         stop_flag["stop"] = True
         sys.exit(0)
 
@@ -1183,6 +1208,7 @@ def start(argv=None):
         list_instances()
         return
     error_reports.ask_once()
+    log_to_console()
     main()
 
 
