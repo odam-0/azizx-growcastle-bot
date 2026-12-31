@@ -7,6 +7,8 @@ from error_reports import SetupError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
+WIDTH, HEIGHT = 1280, 720  # every point in config.json is for this screen size
+KEYS = {"instance_name", "ldplayer_dir", "tap_points"}
 
 LDPLAYER_CANDIDATES = [
     r"C:\LDPlayer\LDPlayer9",
@@ -30,13 +32,48 @@ def command_line(argv=None):
 def read_config(path=CONFIG_PATH):
     if not os.path.exists(path):
         return {}
-    with open(path, encoding="utf-8-sig") as f:  # Notepad can put a BOM at the start
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8-sig") as f:  # Notepad can put a BOM at the start
+            return json.load(f)
+    except json.JSONDecodeError as e:
+        hint = " In a path every \\ must be written twice: C:\\\\LDPlayer\\\\LDPlayer9." if "escape" in e.msg else ""
+        raise SetupError(f"config.json, line {e.lineno}: {e.msg}.{hint}") from None
+    except UnicodeDecodeError:
+        raise SetupError("config.json is not saved as UTF-8. In Notepad: Save as, Encoding: UTF-8.") from None
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def check_point(name, p):
+    if not (isinstance(p, list) and len(p) == 2 and all(_number(v) for v in p)):
+        raise SetupError(f"config.json: {name} must be two numbers like [452, 364], not {json.dumps(p)}.")
+    if not (0 <= p[0] < WIDTH and 0 <= p[1] < HEIGHT):
+        raise SetupError(f"config.json: {name} is {p}, which is outside the {WIDTH}x{HEIGHT} screen.")
+
+
+def check(cfg):
+    """Stops with a clear message instead of tapping wrong places or failing later."""
+    if not isinstance(cfg, dict):
+        raise SetupError("config.json must start with { and end with }, see config.example.json.")
+    unknown = [k for k in cfg if k not in KEYS and not k.startswith("_")]
+    if unknown:
+        raise SetupError(f"config.json: unknown setting \"{unknown[0]}\". Known: {', '.join(sorted(KEYS))}.")
+    for key in ("instance_name", "ldplayer_dir"):
+        if not isinstance(cfg.get(key, ""), str):
+            raise SetupError(f"config.json: {key} must be text in quotes.")
+    points = cfg.get("tap_points", [])
+    if not isinstance(points, list):
+        raise SetupError("config.json: tap_points must be a list like [[452, 364], [372, 364]].")
+    for i, p in enumerate(points, 1):
+        check_point(f"point {i} in tap_points", p)
+    return cfg
 
 
 def load(args, path=CONFIG_PATH):
     """config.json with the command line on top of it."""
-    cfg = read_config(path)
+    cfg = check(read_config(path))
     if args.instance:
         cfg["instance_name"] = args.instance
     if args.ldplayer:
