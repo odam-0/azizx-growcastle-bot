@@ -14,5 +14,11 @@
     [372, 276],
     [292, 72],
     [372, 72]
-  ]
+  ],
+  "features": {
+    "smith": true,
+    "chest": true,
+    "diamond_game": true,
+    "diamond_upgrade": true
+  }
 }

@@ -73,6 +73,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ADB = None
 LDCONSOLE = None
 INSTANCE_NAME = "LDPlayer"   # LDPlayer instance name to drive
+FEATURES = dict(settings.FEATURES)  # which parts of the bot are on
 DEVICE = None                # resolved at startup by setup_device(), never hardcode this
 PACKAGE = "com.raongames.growcastle"
 ACTIVITY = "com.raongames.player.MainActivity"
@@ -256,13 +257,14 @@ HEROES_PANEL_CLOSE = None
 # =============================================================================
 def use_settings(cfg):
     """Takes over what config.json and the command line say. Must run before anything else."""
-    global ADB, LDCONSOLE, INSTANCE_NAME, TAP_POINTS_BASE
+    global ADB, LDCONSOLE, INSTANCE_NAME, TAP_POINTS_BASE, FEATURES
     folder = settings.find_ldplayer(cfg.get("ldplayer_dir"))
     ADB = os.path.join(folder, "adb.exe")
     LDCONSOLE = os.path.join(folder, "ldconsole.exe")
     INSTANCE_NAME = cfg.get("instance_name", INSTANCE_NAME)
     if cfg.get("tap_points"):
         TAP_POINTS_BASE = [tuple(p) for p in cfg["tap_points"]]
+    FEATURES = {**settings.FEATURES, **cfg.get("features", {})}
 
 
 # =============================================================================
@@ -1017,7 +1019,7 @@ def ensure_battle():
 
     print("[INFO] Not on the battle screen (match ended or a panel is open) - trying to get back in...")
     for attempt in range(1, MAX_RECOVERY_ATTEMPTS + 1):
-        if time.time() >= _diamond_retry_after and looks_like_diamond_game():
+        if FEATURES["diamond_game"] and time.time() >= _diamond_retry_after and looks_like_diamond_game():
             handle_diamond_game()
             if in_battle():
                 print(f"[INFO] Back in battle (attempt {attempt}).")
@@ -1102,6 +1104,9 @@ def main():
     setup_device()
     launch_game()
 
+    off = [name for name, on in FEATURES.items() if not on]
+    if off:
+        print(f"[INFO] Switched off in config.json: {', '.join(off)}")
     print("Bot started. Press Ctrl+C to stop.\n")
 
     stop_flag = {"stop": False}
@@ -1112,15 +1117,18 @@ def main():
     try:
         while True:
             try:
-                maybe_upgrade_pure_wizard()
+                if FEATURES["diamond_upgrade"]:
+                    maybe_upgrade_pure_wizard()
 
                 if not ensure_battle():
                     time.sleep(3)
                     continue
 
                 scrub_popups()
-                maybe_use_smith()
-                check_for_chest_bonus()
+                if FEATURES["smith"]:
+                    maybe_use_smith()
+                if FEATURES["chest"]:
+                    check_for_chest_bonus()
 
                 for x, y in TAP_POINTS:
                     tap(x, y)

@@ -8,7 +8,8 @@ from error_reports import SetupError
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 WIDTH, HEIGHT = 1280, 720  # every point in config.json is for this screen size
-KEYS = {"instance_name", "ldplayer_dir", "tap_points"}
+KEYS = {"instance_name", "ldplayer_dir", "tap_points", "features"}
+FEATURES = {"smith": True, "chest": True, "diamond_game": True, "diamond_upgrade": True}
 
 LDPLAYER_CANDIDATES = [
     r"C:\LDPlayer\LDPlayer9",
@@ -68,6 +69,14 @@ def check(cfg):
         raise SetupError("config.json: tap_points must be a list like [[452, 364], [372, 364]].")
     for i, p in enumerate(points, 1):
         check_point(f"point {i} in tap_points", p)
+    features = cfg.get("features", {})
+    if not isinstance(features, dict):
+        raise SetupError("config.json: features must look like {\"chest\": true, \"smith\": false}.")
+    for name, on in features.items():
+        if name not in FEATURES:
+            raise SetupError(f"config.json: unknown feature \"{name}\". Known: {', '.join(FEATURES)}.")
+        if not isinstance(on, bool):
+            raise SetupError(f"config.json: feature {name} must be true or false, without quotes.")
     return cfg
 
 
