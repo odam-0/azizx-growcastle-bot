@@ -347,21 +347,39 @@ def _ensure_ldplayer_running(index):
         time.sleep(5)  # let Android itself finish booting
 
 
+def _own_serial(index, asked, devices):
+    """The serial of instance `index` among the connected ones, or None.
+    `asked` is what LDPlayer itself answered for this instance; its usual
+    port numbers are only the second choice, some setups differ."""
+    port = 5554 + 2 * index
+    for serial in (asked, f"emulator-{port}", f"127.0.0.1:{port + 1}"):
+        if serial in devices:
+            return serial
+    return None
+
+
 def _resolve_adb_serial(index):
-    """Force LDPlayer's adb bridge to attach to this instance, then ask
-    plain `adb devices` which serial is actually connected. LDPlayer's
-    adb port assignment isn't reliably a fixed formula on every setup,
-    so we detect it live instead of hardcoding a port/emulator number."""
-    subprocess.run([LDCONSOLE, "adb", "--index", str(index), "--command", "get-serialno"],
-                   capture_output=True, text=True, timeout=20)
+    """Force LDPlayer's adb bridge to attach to this instance, then find
+    it in `adb devices`. With several instances running it must be exactly
+    this one: taking just any connected device would play on the wrong
+    account."""
+    r = subprocess.run([LDCONSOLE, "adb", "--index", str(index), "--command", "get-serialno"],
+                       capture_output=True, text=True, timeout=20)
+    asked = r.stdout.strip()
+    devices = []
     for _ in range(10):
         r = subprocess.run([ADB, "devices"], capture_output=True, text=True, timeout=10)
-        for line in r.stdout.splitlines()[1:]:
-            line = line.strip()
-            if line.endswith("\tdevice"):
-                return line.split("\t")[0]
+        devices = [line.split("\t")[0] for line in r.stdout.splitlines()[1:] if line.strip().endswith("\tdevice")]
+        serial = _own_serial(index, asked, devices)
+        if serial:
+            return serial
         time.sleep(1)
-    raise error_reports.SetupError("Could not find the ADB serial (`adb devices` returned nothing). Is ADB enabled in LDPlayer settings?")
+    r = subprocess.run([LDCONSOLE, "runninglist"], capture_output=True, text=True, timeout=15)
+    if len(devices) == 1 and len(r.stdout.splitlines()) <= 1:
+        return devices[0]  # an unusual port, but nothing else is running that it could be
+    raise error_reports.SetupError(
+        f"Could not find '{INSTANCE_NAME}' in `adb devices` (connected: {', '.join(devices) or 'nothing'}). "
+        "Is ADB debugging on in the settings of this LDPlayer instance?")
 
 
 def setup_device():

@@ -1,0 +1,45 @@
+import types
+import unittest
+from unittest import mock
+
+import growcastle_bot as bot
+from error_reports import SetupError
+
+
+class Device(unittest.TestCase):
+    def resolve(self, index, asked, devices, running="A\n"):
+        """Runs _resolve_adb_serial against an LDPlayer that gives these answers."""
+        def run(cmd, **_):
+            if "get-serialno" in cmd:
+                out = asked
+            elif "runninglist" in cmd:
+                out = running
+            else:
+                out = "List of devices attached\n" + "".join(f"{d}\n" for d in devices)
+            return types.SimpleNamespace(stdout=out)
+        with mock.patch.object(bot.subprocess, "run", run), mock.patch.object(bot.time, "sleep"):
+            return bot._resolve_adb_serial(index)
+
+    def test_two_instances_get_their_own_device(self):
+        both = ["emulator-5554\tdevice", "emulator-5556\tdevice"]
+        self.assertEqual(self.resolve(0, "emulator-5554\n", both, "A\nB\n"), "emulator-5554")
+        self.assertEqual(self.resolve(1, "emulator-5556\n", both, "A\nB\n"), "emulator-5556")
+
+    def test_usual_port_when_ldplayer_says_nothing(self):
+        both = ["emulator-5554\tdevice", "127.0.0.1:5557\tdevice"]
+        self.assertEqual(self.resolve(1, "", both, "A\nB\n"), "127.0.0.1:5557")
+
+    def test_unusual_port_when_it_is_the_only_one(self):
+        self.assertEqual(self.resolve(0, "unknown", ["127.0.0.1:21503\tdevice"]), "127.0.0.1:21503")
+
+    def test_never_another_account(self):
+        with self.assertRaises(SetupError):
+            self.resolve(1, "", ["emulator-5554\tdevice", "emulator-5556\toffline"], "A\nB\n")
+
+    def test_nothing_connected(self):
+        with self.assertRaises(SetupError):
+            self.resolve(0, "", [])
+
+
+if __name__ == "__main__":
+    unittest.main()
