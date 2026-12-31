@@ -14,18 +14,17 @@
 - [x] Works at any resolution (coordinates scale from 1280x720)
 - [x] `config.json`, auto-detect LDPlayer, `run.bat`, `--list`
 
-## Done (v1.2)
-- [x] Hero positions by clicking on a screenshot (`--pick`)
-- [x] On/off switches for each feature in `config.json` (Smith, chest, diamond game, diamond upgrade)
-- [x] Upgrade target for diamonds set in config instead of always Pure Wizard
-- [x] Log file next to the script
-- [x] Session stats: cycles, chests, repairs, diamond upgrades
-- [x] Tests that need no emulator
+## Next (v1.1)
+- [ ] Calibration helper: tap a hero in the emulator, the script prints its 1280x720 coordinate for `config.json`
+- [ ] On/off switches for each feature in `config.json` (Smith, chest, diamond game, Pure Wizard upgrade)
+- [ ] Upgrade target for diamonds set in config instead of always Pure Wizard
+- [ ] Log file next to the script
 
 ## Later
 - [ ] HP reader for more resolutions (currently only 1600x900)
 - [ ] Support for other emulators that expose ADB (MuMu, BlueStacks)
 - [ ] Simple start/stop window instead of the console
+- [ ] Session stats: waves, chests, diamonds spent
 
 ## Ideas, not planned
 - Import results into a progress tracker such as

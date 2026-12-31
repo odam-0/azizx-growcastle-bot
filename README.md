@@ -15,12 +15,11 @@ screenshots. It does not read or change game files or game memory.
 - Sees when a wave ends and taps **BATTLE** to start the next one
 - Closes popups and paid offers using their **X** button only, never a buy button
 - On the "Are you sure want to exit?" dialog it always taps **CONTINUE**, never EXIT
-- **Smith II repair** when castle HP drops below 45% (you can change the limit)
+- **Smith II repair** when castle HP drops below 45%
 - Taps the **mimic chest** (gold and diamond bonus) when it appears
-- When diamonds reach **MAX**, it spends them on upgrades of Pure Wizard or a hero you choose
+- When diamonds reach **MAX**, it spends them on Pure Wizard upgrades
 - Plays the **"WHERE IS THE DIAMOND?"** mini-game and knows about its cooldown
 - Warns you when the screen freezes
-- Counts cycles, chests, repairs and upgrades, and keeps a log file for every instance
 - Runs on several LDPlayer instances at the same time, one copy per instance
 - Works at any emulator resolution, because coordinates scale from 1280x720
 
@@ -51,8 +50,7 @@ See [ROADMAP.md](ROADMAP.md) for the planned features.
    {
      "instance_name": "LDPlayer",
      "ldplayer_dir": "C:\\LDPlayer\\LDPlayer9",
-     "tap_points": [[452, 364], [372, 364], ...],
-     ...
+     "tap_points": [[452, 364], [372, 364], ...]
    }
    ```
    - `instance_name`: the instance name as it appears in LDMultiPlayer. To list
@@ -66,34 +64,18 @@ See [ROADMAP.md](ROADMAP.md) for the planned features.
 
 ### Setting your hero positions
 
-The default `tap_points` match one particular castle layout, so set your own:
+The default `tap_points` match one particular castle layout. Your heroes are
+probably in other slots, so here is how to get the right points:
 
-1. Open the castle in the game.
-2. Run `python growcastle_bot.py --pick`. A window with a screenshot opens; the
-   grey dots are the points used until now.
-3. Click every hero tile you want cast, in cast order. Leave Smith II out,
-   because the bot casts him only when HP is low. A right click takes the last
-   point back, **New picture** takes another screenshot.
-4. Press **Save**. The points go to `tap_points`, everything else in
-   `config.json` stays as it is.
+1. Set the LDPlayer resolution to **1280x720**.
+2. In Android, turn on *Developer options*, then *Pointer location*. You can also
+   take a screenshot and open it in Paint, which shows the pixel under the mouse.
+3. Write down the centre `x, y` of every hero tile you want cast, in cast order.
+4. Put them in `tap_points`. Leave Smith II out, because the bot casts him only
+   when HP is low (he sits at `440, 168` by default).
 
-### More settings
-
-All of these are optional. Points are in 1280x720 coordinates at any resolution.
-
-| Setting | Default | What it does |
-|---------|---------|--------------|
-| `smith_point` | `[440, 168]` | Where Smith II sits |
-| `smith_below_percent` | `45` | Castle HP, in percent, below which Smith II repairs |
-| `diamond_hero_point` | `[372, 276]` | The hero that gets the diamonds when they are at MAX |
-| `diamond_hero_name` | `"Pure Wizard"` | Its name in the messages |
-| `features` | all `true` | `smith`, `chest`, `diamond_game` and `diamond_upgrade` can be set to `false` |
-
-Upgrading was tried with Pure Wizard. For any hero the bot first checks that the
-LV UP button is on the screen and does nothing if it is not. With `diamond_game`
-off, the bot can stay on that mini-game screen until you close it yourself.
-
-A mistake in `config.json` stops the bot at the start with a message that says what is wrong.
+If your tower is laid out differently, also check `SMITH_TAP_POINT_BASE` and
+`PURE_WIZARD_TAP_BASE` near the top of `growcastle_bot.py`.
 
 ## Command line
 
@@ -102,7 +84,6 @@ python growcastle_bot.py                    # uses config.json
 python growcastle_bot.py --instance "Acc 2" # another instance, same config
 python growcastle_bot.py --ldplayer "D:\LDPlayer\LDPlayer9"
 python growcastle_bot.py --list             # show instance names and exit
-python growcastle_bot.py --pick             # click the hero positions on a screenshot
 python growcastle_bot.py --reports off      # error reports: on or off
 ```
 
@@ -128,10 +109,9 @@ taps never collide.
 |---------|-----|
 | `LDPlayer was not found` | Set `ldplayer_dir` to the folder that holds `ldconsole.exe` |
 | `LDPlayer instance '...' not found` | Run `--list` and copy the exact name into `instance_name` |
-| `Could not find '...' in adb devices` | Turn on ADB debugging in the settings of that LDPlayer instance and restart it |
-| `config.json, line ...` or `config.json: ...` | Correct that place in the file. In a path every `\` is written twice |
+| `Could not find the ADB serial` | Turn on ADB debugging in LDPlayer settings and restart the instance |
 | `Python was not found` | Reinstall Python with "Add to PATH" ticked |
-| Bot taps the wrong heroes | Set them again with `--pick` |
+| Bot taps the wrong heroes | Fix `tap_points` (see "Setting your hero positions") |
 | `Another copy is already driving ...` | Another copy is running on that instance. Close it or use `--instance` |
 
 ## How it works
@@ -140,7 +120,7 @@ At startup the bot finds the instance by name through `ldconsole`, starts it
 if needed, gets its ADB serial and screen size, and scales every stored
 1280x720 coordinate to that size. Each cycle it then:
 
-1. Spends diamonds on the chosen hero when they are at MAX
+1. Spends diamonds on Pure Wizard when they are at MAX
 2. Checks a pixel in the WAVE bar, which is pure white only during battle. If
    it is not white, the bot closes popups and taps BATTLE until the battle is back
 3. Taps the known X close spots to remove paid offers
@@ -149,17 +129,6 @@ if needed, gets its ADB serial and screen size, and scales every stored
 6. Taps every point in `tap_points`
 
 A background thread hashes screenshots and warns you when the screen stops changing.
-
-Messages also go to `growcastle_bot_<instance>.log` next to the script. The file stays on your
-computer, and only the last 2 MB are kept.
-
-## Tests
-
-```
-python -m unittest -b
-```
-
-They need no emulator: the screens are drawn by the tests. GitHub runs them on every push.
 
 ## Related
 

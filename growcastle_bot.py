@@ -46,9 +46,9 @@ How it works:
   control lock" section below.
 """
 
+import argparse
 import io
-import logging
-import logging.handlers
+import json
 import msvcrt
 import os
 import re
@@ -61,27 +61,65 @@ import threading
 from PIL import Image
 
 import error_reports
-import pick_points
-import settings
-from session import Session
 
-VERSION = "1.2.0"
-
-log = logging.getLogger("growcastle")
-log.setLevel(logging.DEBUG)
-session = Session()  # started again in main()
+VERSION = "1.1.0"
 
 # =============================================================================
 # Core config
 # =============================================================================
 # User settings live in config.json next to this script (copy
 # config.example.json to config.json and edit it). Command-line flags
-# override the file, see settings.py. use_settings() fills these in.
+# override the file: --instance "NAME", --ldplayer "C:\\path\\to\\LDPlayer".
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-ADB = None
-LDCONSOLE = None
-INSTANCE_NAME = "LDPlayer"   # LDPlayer instance name to drive
-FEATURES = dict(settings.FEATURES)  # which parts of the bot are on
+CONFIG_PATH = os.path.join(SCRIPT_DIR, "config.json")
+
+LDPLAYER_CANDIDATES = [
+    r"C:\LDPlayer\LDPlayer9",
+    r"C:\LDPlayer\LDPlayer14",
+    r"D:\LDPlayer\LDPlayer9",
+    r"D:\LDPlayer\LDPlayer14",
+    r"C:\Program Files\LDPlayer\LDPlayer9",
+    r"C:\Program Files (x86)\LDPlayer\LDPlayer9",
+]
+
+
+def _load_config():
+    cfg = {}
+    if os.path.exists(CONFIG_PATH):
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            cfg = json.load(f)
+    ap = argparse.ArgumentParser(description="Grow Castle auto-skill bot for LDPlayer")
+    ap.add_argument("--instance", help="LDPlayer instance name (overrides config.json)")
+    ap.add_argument("--ldplayer", help="LDPlayer install folder (overrides config.json)")
+    ap.add_argument("--list", action="store_true", help="print LDPlayer instance names and exit")
+    ap.add_argument("--reports", choices=["on", "off"], help="send error reports to the author (see PRIVACY.md), then exit")
+    args, _ = ap.parse_known_args()
+    if args.reports:
+        error_reports.allow(args.reports == "on")
+        raise SystemExit(f"Error reports are {args.reports}.")
+    if args.instance:
+        cfg["instance_name"] = args.instance
+    if args.ldplayer:
+        cfg["ldplayer_dir"] = args.ldplayer
+    cfg["_list"] = args.list
+    return cfg
+
+
+def _find_ldplayer_dir(configured):
+    for d in ([configured] if configured else []) + LDPLAYER_CANDIDATES:
+        if d and os.path.exists(os.path.join(d, "ldconsole.exe")):
+            return d
+    raise SystemExit(
+        "LDPlayer was not found. Set \"ldplayer_dir\" in config.json to the folder "
+        "that contains ldconsole.exe and adb.exe (e.g. C:\\LDPlayer\\LDPlayer9)."
+    )
+
+
+CONFIG = _load_config()
+LDPLAYER_DIR = _find_ldplayer_dir(CONFIG.get("ldplayer_dir"))
+ADB = os.path.join(LDPLAYER_DIR, "adb.exe")
+LDCONSOLE = os.path.join(LDPLAYER_DIR, "ldconsole.exe")
+INSTANCE_NAME = CONFIG.get("instance_name", "LDPlayer")  # LDPlayer instance name to drive
 DEVICE = None                # resolved at startup by setup_device(), never hardcode this
 PACKAGE = "com.raongames.growcastle"
 ACTIVITY = "com.raongames.player.MainActivity"
@@ -121,6 +159,8 @@ TAP_POINTS_BASE = [
 ]
 # Your castle layout is probably different: put your own list in
 # config.json as "tap_points": [[x, y], ...] (1280x720 coordinates).
+if CONFIG.get("tap_points"):
+    TAP_POINTS_BASE = [tuple(p) for p in CONFIG["tap_points"]]
 
 BATTLE_BUTTON_BASE = (1200, 630)     # "BATTLE" button on the Town screen
 WAVE_BAR_PIXEL_BASE = (700, 55)      # inside the WAVE progress bar (white only in battle)
@@ -203,8 +243,8 @@ MAX_RECOVERY_ATTEMPTS = 5
 # when it's really needed instead of being wasted on a full-HP castle.
 SMITH_TAP_POINT_BASE = (440, 168)
 
-# Diamond-max auto-upgrade, for Pure Wizard unless config.json names another
-# hero (see that section below for how these are used). DIAMOND_MAX_REGION_BASE is where the "MAX" label
+# Diamond-max auto-upgrade for Pure Wizard (see that section below for how
+# these are used). DIAMOND_MAX_REGION_BASE is where the "MAX" label
 # renders next to the diamond count.
 DIAMOND_MAX_REGION_BASE = (360, 0, 448, 36)
 # Tapping the Pure Wizard tower tile directly (with no panel open) opens the
@@ -214,8 +254,7 @@ DIAMOND_MAX_REGION_BASE = (360, 0, 448, 36)
 # heroes at all), leaving every following blind tap in this sequence firing
 # into whatever screen that mistake left on screen - including, at least
 # once, the ever-present "UPGRADE CASTLE" button on the Town dashboard.
-DIAMOND_HERO_BASE = (372, 276)
-DIAMOND_HERO_NAME = "Pure Wizard"  # only for messages
+PURE_WIZARD_TAP_BASE = (372, 276)
 LV_UP_BUTTON_BASE = (904, 476)
 HERO_CARD_CLOSE_BASE = (996, 162)     # small "X" - closes the Pure Wizard detail card only
 HEROES_PANEL_CLOSE_BASE = (1242, 76)  # big "X" - closes the HEROES side panel itself
@@ -237,7 +276,7 @@ DIAMOND_MAX_UPGRADE_TAPS = 60   # generous cap - matches the diamond cap, so thi
 # isn't there, the attempt is abandoned cleanly rather than tapping blind.
 LV_UP_OPEN_COLOR = (167, 118, 59)
 LV_UP_OPEN_TOLERANCE = 25
-HERO_CARD_OPEN_RETRIES = 3
+PURE_WIZARD_OPEN_RETRIES = 3
 
 # Filled in by setup_device() before the loop starts - scaled from the
 # _BASE coordinates to whatever resolution INSTANCE_NAME actually runs at.
@@ -255,32 +294,10 @@ SMITH_TAP_POINT = None
 WIDTH = None
 HEIGHT = None
 DIAMOND_MAX_REGION = None
-DIAMOND_HERO = None
+PURE_WIZARD_TAP = None
 LV_UP_BUTTON = None
 HERO_CARD_CLOSE = None
 HEROES_PANEL_CLOSE = None
-
-
-# =============================================================================
-# Settings
-# =============================================================================
-def use_settings(cfg):
-    """Takes over what config.json and the command line say. Must run before anything else."""
-    global ADB, LDCONSOLE, INSTANCE_NAME, TAP_POINTS_BASE, FEATURES, DIAMOND_HERO_BASE, DIAMOND_HERO_NAME
-    global SMITH_TAP_POINT_BASE, HP_LOW_THRESHOLD_PCT
-    folder = settings.find_ldplayer(cfg.get("ldplayer_dir"))
-    ADB = os.path.join(folder, "adb.exe")
-    LDCONSOLE = os.path.join(folder, "ldconsole.exe")
-    INSTANCE_NAME = cfg.get("instance_name", INSTANCE_NAME)
-    if cfg.get("tap_points"):
-        TAP_POINTS_BASE = [tuple(p) for p in cfg["tap_points"]]
-    if cfg.get("diamond_hero_point"):
-        DIAMOND_HERO_BASE = tuple(cfg["diamond_hero_point"])
-        DIAMOND_HERO_NAME = cfg.get("diamond_hero_name", "hero")
-    if cfg.get("smith_point"):
-        SMITH_TAP_POINT_BASE = tuple(cfg["smith_point"])
-    HP_LOW_THRESHOLD_PCT = cfg.get("smith_below_percent", HP_LOW_THRESHOLD_PCT)
-    FEATURES = {**settings.FEATURES, **cfg.get("features", {})}
 
 
 # =============================================================================
@@ -305,36 +322,15 @@ def color_close(a, b, tol=20):
 # other waits (no adb/tap calls at all) until the active one exits for any
 # reason (Ctrl+C, crash, closed window), then takes over automatically.
 # =============================================================================
+LOCK_FILE_PATH = os.path.join(
+    SCRIPT_DIR, ".growcastle_bot_" + re.sub(r"[^A-Za-z0-9_-]", "_", INSTANCE_NAME) + ".lock"
+)
 LOCK_RETRY_SECONDS = 2
-LOG_BYTES = 1_000_000  # then the log starts anew and one old file is kept
-
-
-def instance_file(prefix, suffix):
-    """A file next to the script that belongs to the current instance only."""
-    return os.path.join(SCRIPT_DIR, prefix + re.sub(r"[^A-Za-z0-9_-]", "_", INSTANCE_NAME) + suffix)
-
-
-def log_to_console():
-    console = logging.StreamHandler(sys.stdout)
-    console.setLevel(logging.INFO)
-    console.setFormatter(logging.Formatter("[%(levelname)s] %(message)s"))
-    log.addHandler(console)
-
-
-def log_to_file():
-    """Everything also goes to growcastle_bot_<instance>.log, so a whole night can be
-    read later. Only for the copy that holds the control lock: Windows cannot
-    rename a log that a second copy has open."""
-    file = logging.handlers.RotatingFileHandler(
-        instance_file("growcastle_bot_", ".log"), maxBytes=LOG_BYTES, backupCount=1, encoding="utf-8")
-    file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
-    log.addHandler(file)
 
 
 def acquire_control_lock():
-    path = instance_file(".growcastle_bot_", ".lock")
-    lock_file = open(path, "a+")
-    if os.path.getsize(path) == 0:
+    lock_file = open(LOCK_FILE_PATH, "a+")
+    if os.path.getsize(LOCK_FILE_PATH) == 0:
         lock_file.write("x")
         lock_file.flush()
     warned = False
@@ -343,11 +339,11 @@ def acquire_control_lock():
             lock_file.seek(0)
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
             if warned:
-                log.info("Control lock released - this copy is now active.")
+                print("[INFO] Control lock released - this copy is now active.")
             return lock_file  # keep open for process lifetime; OS releases the lock on exit/crash
         except OSError:
             if not warned:
-                log.info(f"Another copy is already driving '{INSTANCE_NAME}' - "
+                print(f"[INFO] Another copy is already driving '{INSTANCE_NAME}' - "
                       f"waiting in line (no commands are being sent)...")
                 warned = True
             time.sleep(LOCK_RETRY_SECONDS)
@@ -372,7 +368,7 @@ def _ensure_ldplayer_running(index):
     r = subprocess.run([LDCONSOLE, "isrunning", "--index", str(index)],
                         capture_output=True, text=True, timeout=15)
     if "running" not in r.stdout.strip().lower():
-        log.info(f"Starting {INSTANCE_NAME}...")
+        print(f"[INFO] Starting {INSTANCE_NAME}...")
         subprocess.run([LDCONSOLE, "launch", "--index", str(index)], timeout=15)
         for _ in range(60):
             time.sleep(2)
@@ -383,69 +379,46 @@ def _ensure_ldplayer_running(index):
         time.sleep(5)  # let Android itself finish booting
 
 
-def _own_serial(index, asked, devices):
-    """The serial of instance `index` among the connected ones, or None.
-    `asked` is what LDPlayer itself answered for this instance; its usual
-    port numbers are only the second choice, some setups differ."""
-    port = 5554 + 2 * index
-    for serial in (asked, f"emulator-{port}", f"127.0.0.1:{port + 1}"):
-        if serial in devices:
-            return serial
-    return None
-
-
 def _resolve_adb_serial(index):
-    """Force LDPlayer's adb bridge to attach to this instance, then find
-    it in `adb devices`. With several instances running it must be exactly
-    this one: taking just any connected device would play on the wrong
-    account."""
-    r = subprocess.run([LDCONSOLE, "adb", "--index", str(index), "--command", "get-serialno"],
-                       capture_output=True, text=True, timeout=20)
-    asked = r.stdout.strip()
-    devices = []
+    """Force LDPlayer's adb bridge to attach to this instance, then ask
+    plain `adb devices` which serial is actually connected. LDPlayer's
+    adb port assignment isn't reliably a fixed formula on every setup,
+    so we detect it live instead of hardcoding a port/emulator number."""
+    subprocess.run([LDCONSOLE, "adb", "--index", str(index), "--command", "get-serialno"],
+                   capture_output=True, text=True, timeout=20)
     for _ in range(10):
         r = subprocess.run([ADB, "devices"], capture_output=True, text=True, timeout=10)
-        devices = [line.split("\t")[0] for line in r.stdout.splitlines()[1:] if line.strip().endswith("\tdevice")]
-        serial = _own_serial(index, asked, devices)
-        if serial:
-            return serial
+        for line in r.stdout.splitlines()[1:]:
+            line = line.strip()
+            if line.endswith("\tdevice"):
+                return line.split("\t")[0]
         time.sleep(1)
-    r = subprocess.run([LDCONSOLE, "runninglist"], capture_output=True, text=True, timeout=15)
-    if len(devices) == 1 and len(r.stdout.splitlines()) <= 1:
-        return devices[0]  # an unusual port, but nothing else is running that it could be
-    raise error_reports.SetupError(
-        f"Could not find '{INSTANCE_NAME}' in `adb devices` (connected: {', '.join(devices) or 'nothing'}). "
-        "Is ADB debugging on in the settings of this LDPlayer instance?")
+    raise error_reports.SetupError("Could not find the ADB serial (`adb devices` returned nothing). Is ADB enabled in LDPlayer settings?")
 
 
 def setup_device():
     """Resolves INSTANCE_NAME to a live ADB serial, detects its real
     screen resolution, and scales every calibrated tap/pixel coordinate
     to match. Must run once before any adb()/tap() call."""
-    global DEVICE
+    global DEVICE, TAP_POINTS, BATTLE_BUTTON, WAVE_BAR_PIXEL, EXIT_BTN_PIXEL
+    global CONTINUE_BTN, CLOSE_BUTTONS, DIAMOND_START_BTN, DIAMOND_CUPS
+    global SMITH_TAP_POINT, WIDTH, HEIGHT, TRY_AGAIN_TOAST_CLOSE
+    global DIAMOND_MAX_REGION, PURE_WIZARD_TAP, LV_UP_BUTTON, HERO_CARD_CLOSE, HEROES_PANEL_CLOSE
+
     index = _find_ldplayer_index(INSTANCE_NAME)
     _ensure_ldplayer_running(index)
     DEVICE = _resolve_adb_serial(index)
-    log.info(f"Connected to '{INSTANCE_NAME}' (ADB serial: {DEVICE})")
+    print(f"[INFO] Connected to '{INSTANCE_NAME}' (ADB serial: {DEVICE})")
 
     r = subprocess.run([ADB, "-s", DEVICE, "shell", "wm", "size"],
                         capture_output=True, text=True, timeout=15)
     m = re.search(r"(\d+)x(\d+)", r.stdout)
     if not m:
         raise RuntimeError(f"Could not read the screen size: {r.stdout!r}")
-    scale_to(int(m.group(1)), int(m.group(2)))
-
-
-def scale_to(width, height):
-    """Turns every calibrated _BASE coordinate into one for this screen size."""
-    global TAP_POINTS, BATTLE_BUTTON, WAVE_BAR_PIXEL, EXIT_BTN_PIXEL
-    global CONTINUE_BTN, CLOSE_BUTTONS, DIAMOND_START_BTN, DIAMOND_CUPS
-    global SMITH_TAP_POINT, WIDTH, HEIGHT, TRY_AGAIN_TOAST_CLOSE
-    global DIAMOND_MAX_REGION, DIAMOND_HERO, LV_UP_BUTTON, HERO_CARD_CLOSE, HEROES_PANEL_CLOSE
-
+    width, height = int(m.group(1)), int(m.group(2))
     WIDTH, HEIGHT = width, height
     sx, sy = width / CALIBRATED_WIDTH, height / CALIBRATED_HEIGHT
-    log.info(f"Screen size: {width}x{height} (calibrated {CALIBRATED_WIDTH}x{CALIBRATED_HEIGHT}, scale {sx:.3f}x{sy:.3f})")
+    print(f"[INFO] Screen size: {width}x{height} (calibrated {CALIBRATED_WIDTH}x{CALIBRATED_HEIGHT}, scale {sx:.3f}x{sy:.3f})")
 
     TAP_POINTS = [_scale_point(p, sx, sy) for p in TAP_POINTS_BASE]
     BATTLE_BUTTON = _scale_point(BATTLE_BUTTON_BASE, sx, sy)
@@ -459,7 +432,7 @@ def scale_to(width, height):
     SMITH_TAP_POINT = _scale_point(SMITH_TAP_POINT_BASE, sx, sy)
     dx0, dy0, dx1, dy1 = DIAMOND_MAX_REGION_BASE
     DIAMOND_MAX_REGION = (*_scale_point((dx0, dy0), sx, sy), *_scale_point((dx1, dy1), sx, sy))
-    DIAMOND_HERO = _scale_point(DIAMOND_HERO_BASE, sx, sy)
+    PURE_WIZARD_TAP = _scale_point(PURE_WIZARD_TAP_BASE, sx, sy)
     LV_UP_BUTTON = _scale_point(LV_UP_BUTTON_BASE, sx, sy)
     HERO_CARD_CLOSE = _scale_point(HERO_CARD_CLOSE_BASE, sx, sy)
     HEROES_PANEL_CLOSE = _scale_point(HEROES_PANEL_CLOSE_BASE, sx, sy)
@@ -475,7 +448,7 @@ def adb(*args, timeout=15):
             capture_output=True, text=True, timeout=timeout
         )
     except Exception as e:
-        log.warning(f"adb command failed ({e}) - skipping...")
+        print(f"[WARN] adb command failed ({e}) - skipping...")
         return None
 
 
@@ -528,7 +501,7 @@ def handle_exit_confirm_if_present():
     except Exception:
         return False
     if color_close(img.getpixel(EXIT_BTN_PIXEL), EXIT_BTN_COLOR):
-        log.info("'Exit confirm' dialog appeared - tapping CONTINUE (EXIT is never tapped).")
+        print("[INFO] 'Exit confirm' dialog appeared - tapping CONTINUE (EXIT is never tapped).")
         tap(*CONTINUE_BTN)
         time.sleep(1)
         return True
@@ -593,9 +566,8 @@ def find_mimic_chest():
 def check_for_chest_bonus():
     pt = find_mimic_chest()
     if pt:
-        log.info(f"Bonus chest (gold/diamond) found at {pt} - tapping.")
+        print(f"[INFO] Bonus chest (gold/diamond) found at {pt} - tapping.")
         tap(*pt)
-        session.add("chests")
         time.sleep(0.3)
 
 
@@ -737,7 +709,7 @@ def _find_char_boxes(band_gray):
 def _norm_slice_bits(band_gray, a, b):
     d = band_gray.crop((a, 0, b, band_gray.height))
     d = _contrast_stretch(d).resize(DIGIT_NORM_SIZE)
-    return [1 if (p > 190 or p < 70) else 0 for p in d.tobytes()]  # one byte is one grey pixel
+    return [1 if (p > 190 or p < 70) else 0 for p in d.getdata()]
 
 
 def _classify_digit(bits):
@@ -812,7 +784,7 @@ def maybe_use_smith():
     so a single bad OCR frame can't trigger it by mistake. New "max HP"
     values are likewise only trusted once seen twice in a row - otherwise
     a single misread digit (e.g. reading a stray high value) could
-    permanently inflate the ceiling and make the real threshold
+    permanently inflate the ceiling and make the real 45% threshold
     unreachable. Never taps Smith while HP is healthy, so his cooldown is
     ready when actually needed."""
     global _hp_running_max, _hp_pending_max, _low_hp_streak
@@ -838,16 +810,15 @@ def maybe_use_smith():
     if pct < HP_LOW_THRESHOLD_PCT:
         _low_hp_streak += 1
         if _low_hp_streak >= 2:
-            log.info(f"HP {pct:.1f}% (< {HP_LOW_THRESHOLD_PCT}%) - using Smith (REPAIR).")
+            print(f"[INFO] HP {pct:.1f}% (< {HP_LOW_THRESHOLD_PCT}%) - using Smith (REPAIR).")
             tap(*SMITH_TAP_POINT)
-            session.add("repairs")
             _low_hp_streak = 0
     else:
         _low_hp_streak = 0
 
 
 # =============================================================================
-# Diamond-max auto-upgrade (Pure Wizard, or the hero set in config.json)
+# Diamond-max auto-upgrade for Pure Wizard
 #
 # Diamonds cap out (currently at 60) and just sit there doing nothing once
 # full - any further diamonds from chests/rewards are wasted until they're
@@ -875,9 +846,8 @@ def is_diamond_maxed():
     return count > 50
 
 
-def maybe_spend_diamonds():
-    """When diamonds are capped, spends them all on LV UP of one hero: Pure
-    Wizard, or the one at "diamond_hero_point" in config.json.
+def maybe_upgrade_pure_wizard():
+    """When diamonds are capped, spends them all on Pure Wizard's LV UP.
     Runs every cycle regardless of in_battle() - this account normally
     plays in "Infinity Castle" endless-wave mode, where in_battle() is
     true almost permanently (there is no real Town-screen intermission),
@@ -908,8 +878,8 @@ def maybe_spend_diamonds():
     if not is_diamond_maxed():
         return
 
-    for attempt in range(1, HERO_CARD_OPEN_RETRIES + 1):
-        tap(*DIAMOND_HERO)
+    for attempt in range(1, PURE_WIZARD_OPEN_RETRIES + 1):
+        tap(*PURE_WIZARD_TAP)
         time.sleep(0.5)
         try:
             img = get_screenshot_image()
@@ -919,10 +889,10 @@ def maybe_spend_diamonds():
         if opened:
             break
     else:
-        log.info(f"Diamonds at MAX, but the {DIAMOND_HERO_NAME} card did not open (battle animation?) - skipping this cycle.")
+        print("[INFO] Diamonds at MAX, but the Pure Wizard card did not open (battle animation?) - skipping this cycle.")
         return
 
-    log.info(f"Diamonds at MAX - upgrading {DIAMOND_HERO_NAME}...")
+    print("[INFO] Diamonds at MAX - upgrading Pure Wizard...")
     for _ in range(DIAMOND_MAX_UPGRADE_TAPS):
         tap(*LV_UP_BUTTON)
         time.sleep(0.15)
@@ -930,7 +900,6 @@ def maybe_spend_diamonds():
     time.sleep(0.3)
     tap(*HEROES_PANEL_CLOSE)
     time.sleep(0.3)
-    session.add("diamond upgrades")
 
 
 # =============================================================================
@@ -984,7 +953,7 @@ def handle_diamond_game():
     immediately just replays the same toast forever without ever reaching
     battle. The caller uses the False return to back off for a while
     instead of hammering this every single recovery attempt."""
-    log.info("'WHERE IS THE DIAMOND?' mini-game detected - fast scan started (comparing cup motion)...")
+    print("[INFO] 'WHERE IS THE DIAMOND?' mini-game detected - fast scan started (comparing cup motion)...")
     tap(*DIAMOND_START_BTN)
     time.sleep(0.25)  # let the shuffle animation actually start
 
@@ -1011,7 +980,7 @@ def handle_diamond_game():
     if frames < 3:
         import random
         guess = random.choice(DIAMOND_CUPS)
-        log.info(f"Not enough frames captured, guessing {guess} (free mini-game, no risk).")
+        print(f"[INFO] Not enough frames captured, guessing {guess} (free mini-game, no risk).")
         tap(*guess)
         time.sleep(1.5)
         return True
@@ -1021,7 +990,7 @@ def handle_diamond_game():
 
     if best_score < DIAMOND_MIN_MOTION_SCORE:
         global _diamond_retry_after
-        log.info(f"'WHERE IS THE DIAMOND?' is on cooldown (motion score={best_score}, nothing "
+        print(f"[INFO] 'WHERE IS THE DIAMOND?' is on cooldown (motion score={best_score}, nothing "
               f"moved) - closing 'TRY AGAIN' and not retrying for {DIAMOND_COOLDOWN_BACKOFF}s.")
         tap(*TRY_AGAIN_TOAST_CLOSE)
         time.sleep(0.3)
@@ -1029,7 +998,7 @@ def handle_diamond_game():
         return False
 
     cup = DIAMOND_CUPS[best_i]
-    log.info(f"Most-moved cup: {cup} (motion score={best_score}) - tapping it.")
+    print(f"[INFO] Most-moved cup: {cup} (motion score={best_score}) - tapping it.")
     tap(*cup)
     time.sleep(1.5)
     return True
@@ -1055,24 +1024,23 @@ def ensure_battle():
     if in_battle():
         return True
 
-    log.info("Not on the battle screen (match ended or a panel is open) - trying to get back in...")
+    print("[INFO] Not on the battle screen (match ended or a panel is open) - trying to get back in...")
     for attempt in range(1, MAX_RECOVERY_ATTEMPTS + 1):
-        if FEATURES["diamond_game"] and time.time() >= _diamond_retry_after and looks_like_diamond_game():
-            if handle_diamond_game():
-                session.add("diamond games")
+        if time.time() >= _diamond_retry_after and looks_like_diamond_game():
+            handle_diamond_game()
             if in_battle():
-                log.info(f"Back in battle (attempt {attempt}).")
+                print(f"[INFO] Back in battle (attempt {attempt}).")
                 return True
 
         if handle_exit_confirm_if_present() and in_battle():
-            log.info(f"Back in battle (attempt {attempt}).")
+            print(f"[INFO] Back in battle (attempt {attempt}).")
             return True
 
         for x, y in CLOSE_BUTTONS:
             tap(x, y)
             time.sleep(0.3)
             if in_battle():
-                log.info(f"Back in battle (attempt {attempt}).")
+                print(f"[INFO] Back in battle (attempt {attempt}).")
                 return True
 
         # Only tap BATTLE_BUTTON if it doesn't look like a bright golden
@@ -1089,17 +1057,17 @@ def ensure_battle():
             tap(*BATTLE_BUTTON)
             time.sleep(1.5)
             if in_battle():
-                log.info(f"Back in battle (attempt {attempt}).")
+                print(f"[INFO] Back in battle (attempt {attempt}).")
                 return True
         else:
-            log.info("Something unknown is where the BATTLE button should be - not tapping it, retrying...")
+            print("[INFO] Something unknown is where the BATTLE button should be - not tapping it, retrying...")
             time.sleep(1)
-    log.info("Could not get back into battle, will retry next cycle.")
+    print("[INFO] Could not get back into battle, will retry next cycle.")
     return False
 
 
 def launch_game():
-    log.info("Opening Grow Castle...")
+    print("Opening Grow Castle...")
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{ACTIVITY}")
     time.sleep(4)
     ensure_battle()
@@ -1127,8 +1095,7 @@ def freeze_watcher(stop_flag):
             if same_since is None:
                 same_since = now
             elif now - same_since >= FREEZE_SECONDS:
-                session.add("freeze warnings")
-                log.warning(f"Screen has not changed for {int(now - same_since)}s - the game may be frozen or lagging. The bot keeps trying...")
+                print(f"[WARN] Screen has not changed for {int(now - same_since)}s - the game may be frozen or lagging. The bot keeps trying...")
                 same_since = now  # avoid spamming every check
         else:
             same_since = None
@@ -1140,57 +1107,45 @@ def freeze_watcher(stop_flag):
 # Main loop
 # =============================================================================
 def main():
-    global session
     lock_handle = acquire_control_lock()  # noqa: F841 - held for process lifetime, releases on exit
-    log_to_file()
     setup_device()
     launch_game()
 
-    off = [name for name, on in FEATURES.items() if not on]
-    if off:
-        log.info(f"Switched off in config.json: {', '.join(off)}")
-    log.info("Bot started. Press Ctrl+C to stop.")
+    print("Bot started. Press Ctrl+C to stop.\n")
 
     stop_flag = {"stop": False}
     watcher = threading.Thread(target=freeze_watcher, args=(stop_flag,), daemon=True)
     watcher.start()
 
-    session = Session()
+    cycle = 0
     try:
         while True:
             try:
-                if FEATURES["diamond_upgrade"]:
-                    maybe_spend_diamonds()
+                maybe_upgrade_pure_wizard()
 
-                was_in_battle = in_battle()
-                if not was_in_battle:
-                    if not ensure_battle():
-                        time.sleep(3)
-                        continue
-                    session.add("returns to battle")
+                if not ensure_battle():
+                    time.sleep(3)
+                    continue
 
                 scrub_popups()
-                if FEATURES["smith"]:
-                    maybe_use_smith()
-                if FEATURES["chest"]:
-                    check_for_chest_bonus()
+                maybe_use_smith()
+                check_for_chest_bonus()
 
                 for x, y in TAP_POINTS:
                     tap(x, y)
                     time.sleep(TAP_DELAY)
 
-                session.add("cycles")
-                if session.counts["cycles"] % 20 == 0:
-                    log.info(session.summary())
+                cycle += 1
+                if cycle % 20 == 0:
+                    print(f"... {cycle} cycles done")
             except KeyboardInterrupt:
                 raise
             except Exception as e:
-                log.warning(f"Unexpected error ({e}) - not stopping, continuing...")
-                log.debug("Details:", exc_info=True)  # only in the file
+                print(f"[WARN] Unexpected error ({e}) - not stopping, continuing...")
                 error_reports.report(e, VERSION)
                 time.sleep(2)
     except KeyboardInterrupt:
-        log.info(f"Stopped. This session: {session.summary()}")
+        print("\nStopped.")
         stop_flag["stop"] = True
         sys.exit(0)
 
@@ -1204,41 +1159,15 @@ def list_instances():
             print(f"  {parts[0]}  {parts[1]}")
 
 
-def wait_for_enter(text):
-    if sys.stdin and sys.stdin.isatty():  # keeps the window of run.bat open
-        input(text)
-
-
-def start(argv=None):
-    args = settings.command_line(argv)
-    if args.reports:
-        error_reports.allow(args.reports == "on")
-        print(f"Error reports are {args.reports}.")
-        return
-    use_settings(settings.load(args))
-    if args.list:
-        list_instances()
-        return
-    log_to_console()
-    if args.pick:
-        setup_device()
-        print("Open your castle in the game, then click the heroes in the window.")
-        points = pick_points.run(get_screenshot_image, TAP_POINTS_BASE)
-        print(f"Saved {len(points)} points to config.json." if points else "Nothing was changed.")
-        return
-    error_reports.ask_once()
-    main()
-
-
 if __name__ == "__main__":
+    if CONFIG.get("_list"):
+        list_instances()
+        sys.exit(0)
+    error_reports.ask_once()
     try:
-        start()
-    except error_reports.SetupError as e:
-        print(f"\n{e}")
-        wait_for_enter("\nPress Enter to exit...")
-        sys.exit(1)
+        main()
     except Exception as e:
         import traceback
         traceback.print_exc()
         error_reports.report(e, VERSION, crash=True)
-        wait_for_enter("\nAn error occurred (see above). Press Enter to exit...")
+        input("\nAn error occurred (see above). Press Enter to exit...")
