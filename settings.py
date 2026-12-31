@@ -8,7 +8,7 @@ from error_reports import SetupError
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 WIDTH, HEIGHT = 1280, 720  # every point in config.json is for this screen size
-KEYS = {"instance_name", "ldplayer_dir", "tap_points", "features"}
+KEYS = {"instance_name", "ldplayer_dir", "tap_points", "features", "diamond_hero_name", "diamond_hero_point"}
 FEATURES = {"smith": True, "chest": True, "diamond_game": True, "diamond_upgrade": True}
 
 LDPLAYER_CANDIDATES = [
@@ -61,7 +61,7 @@ def check(cfg):
     unknown = [k for k in cfg if k not in KEYS and not k.startswith("_")]
     if unknown:
         raise SetupError(f"config.json: unknown setting \"{unknown[0]}\". Known: {', '.join(sorted(KEYS))}.")
-    for key in ("instance_name", "ldplayer_dir"):
+    for key in ("instance_name", "ldplayer_dir", "diamond_hero_name"):
         if not isinstance(cfg.get(key, ""), str):
             raise SetupError(f"config.json: {key} must be text in quotes.")
     points = cfg.get("tap_points", [])
@@ -69,6 +69,8 @@ def check(cfg):
         raise SetupError("config.json: tap_points must be a list like [[452, 364], [372, 364]].")
     for i, p in enumerate(points, 1):
         check_point(f"point {i} in tap_points", p)
+    if "diamond_hero_point" in cfg:
+        check_point("diamond_hero_point", cfg["diamond_hero_point"])
     features = cfg.get("features", {})
     if not isinstance(features, dict):
         raise SetupError("config.json: features must look like {\"chest\": true, \"smith\": false}.")

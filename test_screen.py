@@ -75,12 +75,32 @@ class Screen(unittest.TestCase):
     def test_no_upgrade_taps_when_the_card_is_closed(self):
         x0, y0, _, _ = bot.DIAMOND_MAX_REGION
         self.draw.rectangle((x0 + 10, y0 + 10, x0 + 30, y0 + 20), fill=TEAL)
-        bot.maybe_upgrade_pure_wizard()
+        bot.maybe_spend_diamonds()
         self.assertNotIn(bot.LV_UP_BUTTON, self.taps)
         self.box(bot.LV_UP_BUTTON, bot.LV_UP_OPEN_COLOR)
-        bot.maybe_upgrade_pure_wizard()
+        bot.maybe_spend_diamonds()
         self.assertEqual(self.taps.count(bot.LV_UP_BUTTON), bot.DIAMOND_MAX_UPGRADE_TAPS)
         self.assertEqual(self.taps[-2:], [bot.HERO_CARD_CLOSE, bot.HEROES_PANEL_CLOSE])
+
+    def test_diamonds_go_to_the_hero_from_the_config(self):
+        kept = (bot.DIAMOND_HERO_BASE, bot.DIAMOND_HERO_NAME)
+        with mock.patch.object(bot.settings, "find_ldplayer", return_value="C:\\LDPlayer"):
+            bot.use_settings({"diamond_hero_point": [292, 180], "diamond_hero_name": "Slinger"})
+        try:
+            bot.scale_to(*self.size)
+            x0, y0, _, _ = bot.DIAMOND_MAX_REGION
+            self.draw.rectangle((x0 + 10, y0 + 10, x0 + 30, y0 + 20), fill=TEAL)
+            bot.maybe_spend_diamonds()
+            self.assertEqual(set(self.taps), {(round(292 * self.size[0] / 1280), round(180 * self.size[1] / 720))})
+        finally:
+            bot.DIAMOND_HERO_BASE, bot.DIAMOND_HERO_NAME = kept
+
+    def test_diamond_game_can_be_switched_off(self):
+        for cup in bot.DIAMOND_CUPS:
+            self.box(cup, bot.CUP_COLOR)
+        with mock.patch.dict(bot.FEATURES, diamond_game=False):
+            bot.ensure_battle()
+        self.assertNotIn(bot.DIAMOND_START_BTN, self.taps)
 
     def test_diamond_game_needs_three_cups(self):
         self.box(bot.DIAMOND_CUPS[0], bot.CUP_COLOR)

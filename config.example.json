@@ -15,6 +15,8 @@
     [292, 72],
     [372, 72]
   ],
+  "diamond_hero_name": "Pure Wizard",
+  "diamond_hero_point": [372, 276],
   "features": {
     "smith": true,
     "chest": true,

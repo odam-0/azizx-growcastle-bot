@@ -195,8 +195,8 @@ MAX_RECOVERY_ATTEMPTS = 5
 # when it's really needed instead of being wasted on a full-HP castle.
 SMITH_TAP_POINT_BASE = (440, 168)
 
-# Diamond-max auto-upgrade for Pure Wizard (see that section below for how
-# these are used). DIAMOND_MAX_REGION_BASE is where the "MAX" label
+# Diamond-max auto-upgrade, for Pure Wizard unless config.json names another
+# hero (see that section below for how these are used). DIAMOND_MAX_REGION_BASE is where the "MAX" label
 # renders next to the diamond count.
 DIAMOND_MAX_REGION_BASE = (360, 0, 448, 36)
 # Tapping the Pure Wizard tower tile directly (with no panel open) opens the
@@ -206,7 +206,8 @@ DIAMOND_MAX_REGION_BASE = (360, 0, 448, 36)
 # heroes at all), leaving every following blind tap in this sequence firing
 # into whatever screen that mistake left on screen - including, at least
 # once, the ever-present "UPGRADE CASTLE" button on the Town dashboard.
-PURE_WIZARD_TAP_BASE = (372, 276)
+DIAMOND_HERO_BASE = (372, 276)
+DIAMOND_HERO_NAME = "Pure Wizard"  # only for messages
 LV_UP_BUTTON_BASE = (904, 476)
 HERO_CARD_CLOSE_BASE = (996, 162)     # small "X" - closes the Pure Wizard detail card only
 HEROES_PANEL_CLOSE_BASE = (1242, 76)  # big "X" - closes the HEROES side panel itself
@@ -228,7 +229,7 @@ DIAMOND_MAX_UPGRADE_TAPS = 60   # generous cap - matches the diamond cap, so thi
 # isn't there, the attempt is abandoned cleanly rather than tapping blind.
 LV_UP_OPEN_COLOR = (167, 118, 59)
 LV_UP_OPEN_TOLERANCE = 25
-PURE_WIZARD_OPEN_RETRIES = 3
+HERO_CARD_OPEN_RETRIES = 3
 
 # Filled in by setup_device() before the loop starts - scaled from the
 # _BASE coordinates to whatever resolution INSTANCE_NAME actually runs at.
@@ -246,7 +247,7 @@ SMITH_TAP_POINT = None
 WIDTH = None
 HEIGHT = None
 DIAMOND_MAX_REGION = None
-PURE_WIZARD_TAP = None
+DIAMOND_HERO = None
 LV_UP_BUTTON = None
 HERO_CARD_CLOSE = None
 HEROES_PANEL_CLOSE = None
@@ -257,13 +258,16 @@ HEROES_PANEL_CLOSE = None
 # =============================================================================
 def use_settings(cfg):
     """Takes over what config.json and the command line say. Must run before anything else."""
-    global ADB, LDCONSOLE, INSTANCE_NAME, TAP_POINTS_BASE, FEATURES
+    global ADB, LDCONSOLE, INSTANCE_NAME, TAP_POINTS_BASE, FEATURES, DIAMOND_HERO_BASE, DIAMOND_HERO_NAME
     folder = settings.find_ldplayer(cfg.get("ldplayer_dir"))
     ADB = os.path.join(folder, "adb.exe")
     LDCONSOLE = os.path.join(folder, "ldconsole.exe")
     INSTANCE_NAME = cfg.get("instance_name", INSTANCE_NAME)
     if cfg.get("tap_points"):
         TAP_POINTS_BASE = [tuple(p) for p in cfg["tap_points"]]
+    if cfg.get("diamond_hero_point"):
+        DIAMOND_HERO_BASE = tuple(cfg["diamond_hero_point"])
+        DIAMOND_HERO_NAME = cfg.get("diamond_hero_name", "hero")
     FEATURES = {**settings.FEATURES, **cfg.get("features", {})}
 
 
@@ -407,7 +411,7 @@ def scale_to(width, height):
     global TAP_POINTS, BATTLE_BUTTON, WAVE_BAR_PIXEL, EXIT_BTN_PIXEL
     global CONTINUE_BTN, CLOSE_BUTTONS, DIAMOND_START_BTN, DIAMOND_CUPS
     global SMITH_TAP_POINT, WIDTH, HEIGHT, TRY_AGAIN_TOAST_CLOSE
-    global DIAMOND_MAX_REGION, PURE_WIZARD_TAP, LV_UP_BUTTON, HERO_CARD_CLOSE, HEROES_PANEL_CLOSE
+    global DIAMOND_MAX_REGION, DIAMOND_HERO, LV_UP_BUTTON, HERO_CARD_CLOSE, HEROES_PANEL_CLOSE
 
     WIDTH, HEIGHT = width, height
     sx, sy = width / CALIBRATED_WIDTH, height / CALIBRATED_HEIGHT
@@ -425,7 +429,7 @@ def scale_to(width, height):
     SMITH_TAP_POINT = _scale_point(SMITH_TAP_POINT_BASE, sx, sy)
     dx0, dy0, dx1, dy1 = DIAMOND_MAX_REGION_BASE
     DIAMOND_MAX_REGION = (*_scale_point((dx0, dy0), sx, sy), *_scale_point((dx1, dy1), sx, sy))
-    PURE_WIZARD_TAP = _scale_point(PURE_WIZARD_TAP_BASE, sx, sy)
+    DIAMOND_HERO = _scale_point(DIAMOND_HERO_BASE, sx, sy)
     LV_UP_BUTTON = _scale_point(LV_UP_BUTTON_BASE, sx, sy)
     HERO_CARD_CLOSE = _scale_point(HERO_CARD_CLOSE_BASE, sx, sy)
     HEROES_PANEL_CLOSE = _scale_point(HEROES_PANEL_CLOSE_BASE, sx, sy)
@@ -811,7 +815,7 @@ def maybe_use_smith():
 
 
 # =============================================================================
-# Diamond-max auto-upgrade for Pure Wizard
+# Diamond-max auto-upgrade (Pure Wizard, or the hero set in config.json)
 #
 # Diamonds cap out (currently at 60) and just sit there doing nothing once
 # full - any further diamonds from chests/rewards are wasted until they're
@@ -839,8 +843,9 @@ def is_diamond_maxed():
     return count > 50
 
 
-def maybe_upgrade_pure_wizard():
-    """When diamonds are capped, spends them all on Pure Wizard's LV UP.
+def maybe_spend_diamonds():
+    """When diamonds are capped, spends them all on LV UP of one hero: Pure
+    Wizard, or the one at "diamond_hero_point" in config.json.
     Runs every cycle regardless of in_battle() - this account normally
     plays in "Infinity Castle" endless-wave mode, where in_battle() is
     true almost permanently (there is no real Town-screen intermission),
@@ -871,8 +876,8 @@ def maybe_upgrade_pure_wizard():
     if not is_diamond_maxed():
         return
 
-    for attempt in range(1, PURE_WIZARD_OPEN_RETRIES + 1):
-        tap(*PURE_WIZARD_TAP)
+    for attempt in range(1, HERO_CARD_OPEN_RETRIES + 1):
+        tap(*DIAMOND_HERO)
         time.sleep(0.5)
         try:
             img = get_screenshot_image()
@@ -882,10 +887,10 @@ def maybe_upgrade_pure_wizard():
         if opened:
             break
     else:
-        print("[INFO] Diamonds at MAX, but the Pure Wizard card did not open (battle animation?) - skipping this cycle.")
+        print(f"[INFO] Diamonds at MAX, but the {DIAMOND_HERO_NAME} card did not open (battle animation?) - skipping this cycle.")
         return
 
-    print("[INFO] Diamonds at MAX - upgrading Pure Wizard...")
+    print(f"[INFO] Diamonds at MAX - upgrading {DIAMOND_HERO_NAME}...")
     for _ in range(DIAMOND_MAX_UPGRADE_TAPS):
         tap(*LV_UP_BUTTON)
         time.sleep(0.15)
@@ -1118,7 +1123,7 @@ def main():
         while True:
             try:
                 if FEATURES["diamond_upgrade"]:
-                    maybe_upgrade_pure_wizard()
+                    maybe_spend_diamonds()
 
                 if not ensure_battle():
                     time.sleep(3)
