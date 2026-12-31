@@ -46,9 +46,7 @@ How it works:
   control lock" section below.
 """
 
-import argparse
 import io
-import json
 import msvcrt
 import os
 import re
@@ -61,6 +59,7 @@ import threading
 from PIL import Image
 
 import error_reports
+import settings
 
 VERSION = "1.1.0"
 
@@ -69,57 +68,11 @@ VERSION = "1.1.0"
 # =============================================================================
 # User settings live in config.json next to this script (copy
 # config.example.json to config.json and edit it). Command-line flags
-# override the file: --instance "NAME", --ldplayer "C:\\path\\to\\LDPlayer".
+# override the file, see settings.py. use_settings() fills these in.
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(SCRIPT_DIR, "config.json")
-
-LDPLAYER_CANDIDATES = [
-    r"C:\LDPlayer\LDPlayer9",
-    r"C:\LDPlayer\LDPlayer14",
-    r"D:\LDPlayer\LDPlayer9",
-    r"D:\LDPlayer\LDPlayer14",
-    r"C:\Program Files\LDPlayer\LDPlayer9",
-    r"C:\Program Files (x86)\LDPlayer\LDPlayer9",
-]
-
-
-def _load_config():
-    cfg = {}
-    if os.path.exists(CONFIG_PATH):
-        with open(CONFIG_PATH, encoding="utf-8") as f:
-            cfg = json.load(f)
-    ap = argparse.ArgumentParser(description="Grow Castle auto-skill bot for LDPlayer")
-    ap.add_argument("--instance", help="LDPlayer instance name (overrides config.json)")
-    ap.add_argument("--ldplayer", help="LDPlayer install folder (overrides config.json)")
-    ap.add_argument("--list", action="store_true", help="print LDPlayer instance names and exit")
-    ap.add_argument("--reports", choices=["on", "off"], help="send error reports to the author (see PRIVACY.md), then exit")
-    args, _ = ap.parse_known_args()
-    if args.reports:
-        error_reports.allow(args.reports == "on")
-        raise SystemExit(f"Error reports are {args.reports}.")
-    if args.instance:
-        cfg["instance_name"] = args.instance
-    if args.ldplayer:
-        cfg["ldplayer_dir"] = args.ldplayer
-    cfg["_list"] = args.list
-    return cfg
-
-
-def _find_ldplayer_dir(configured):
-    for d in ([configured] if configured else []) + LDPLAYER_CANDIDATES:
-        if d and os.path.exists(os.path.join(d, "ldconsole.exe")):
-            return d
-    raise SystemExit(
-        "LDPlayer was not found. Set \"ldplayer_dir\" in config.json to the folder "
-        "that contains ldconsole.exe and adb.exe (e.g. C:\\LDPlayer\\LDPlayer9)."
-    )
-
-
-CONFIG = _load_config()
-LDPLAYER_DIR = _find_ldplayer_dir(CONFIG.get("ldplayer_dir"))
-ADB = os.path.join(LDPLAYER_DIR, "adb.exe")
-LDCONSOLE = os.path.join(LDPLAYER_DIR, "ldconsole.exe")
-INSTANCE_NAME = CONFIG.get("instance_name", "LDPlayer")  # LDPlayer instance name to drive
+ADB = None
+LDCONSOLE = None
+INSTANCE_NAME = "LDPlayer"   # LDPlayer instance name to drive
 DEVICE = None                # resolved at startup by setup_device(), never hardcode this
 PACKAGE = "com.raongames.growcastle"
 ACTIVITY = "com.raongames.player.MainActivity"
@@ -159,8 +112,6 @@ TAP_POINTS_BASE = [
 ]
 # Your castle layout is probably different: put your own list in
 # config.json as "tap_points": [[x, y], ...] (1280x720 coordinates).
-if CONFIG.get("tap_points"):
-    TAP_POINTS_BASE = [tuple(p) for p in CONFIG["tap_points"]]
 
 BATTLE_BUTTON_BASE = (1200, 630)     # "BATTLE" button on the Town screen
 WAVE_BAR_PIXEL_BASE = (700, 55)      # inside the WAVE progress bar (white only in battle)
@@ -301,6 +252,20 @@ HEROES_PANEL_CLOSE = None
 
 
 # =============================================================================
+# Settings
+# =============================================================================
+def use_settings(cfg):
+    """Takes over what config.json and the command line say. Must run before anything else."""
+    global ADB, LDCONSOLE, INSTANCE_NAME, TAP_POINTS_BASE
+    folder = settings.find_ldplayer(cfg.get("ldplayer_dir"))
+    ADB = os.path.join(folder, "adb.exe")
+    LDCONSOLE = os.path.join(folder, "ldconsole.exe")
+    INSTANCE_NAME = cfg.get("instance_name", INSTANCE_NAME)
+    if cfg.get("tap_points"):
+        TAP_POINTS_BASE = [tuple(p) for p in cfg["tap_points"]]
+
+
+# =============================================================================
 # Generic helpers
 # =============================================================================
 def _scale_point(pt, sx, sy):
@@ -322,15 +287,18 @@ def color_close(a, b, tol=20):
 # other waits (no adb/tap calls at all) until the active one exits for any
 # reason (Ctrl+C, crash, closed window), then takes over automatically.
 # =============================================================================
-LOCK_FILE_PATH = os.path.join(
-    SCRIPT_DIR, ".growcastle_bot_" + re.sub(r"[^A-Za-z0-9_-]", "_", INSTANCE_NAME) + ".lock"
-)
 LOCK_RETRY_SECONDS = 2
 
 
+def instance_file(prefix, suffix):
+    """A file next to the script that belongs to the current instance only."""
+    return os.path.join(SCRIPT_DIR, prefix + re.sub(r"[^A-Za-z0-9_-]", "_", INSTANCE_NAME) + suffix)
+
+
 def acquire_control_lock():
-    lock_file = open(LOCK_FILE_PATH, "a+")
-    if os.path.getsize(LOCK_FILE_PATH) == 0:
+    path = instance_file(".growcastle_bot_", ".lock")
+    lock_file = open(path, "a+")
+    if os.path.getsize(path) == 0:
         lock_file.write("x")
         lock_file.flush()
     warned = False
@@ -1159,15 +1127,34 @@ def list_instances():
             print(f"  {parts[0]}  {parts[1]}")
 
 
-if __name__ == "__main__":
-    if CONFIG.get("_list"):
+def wait_for_enter(text):
+    if sys.stdin and sys.stdin.isatty():  # keeps the window of run.bat open
+        input(text)
+
+
+def start(argv=None):
+    args = settings.command_line(argv)
+    if args.reports:
+        error_reports.allow(args.reports == "on")
+        print(f"Error reports are {args.reports}.")
+        return
+    use_settings(settings.load(args))
+    if args.list:
         list_instances()
-        sys.exit(0)
+        return
     error_reports.ask_once()
+    main()
+
+
+if __name__ == "__main__":
     try:
-        main()
+        start()
+    except error_reports.SetupError as e:
+        print(f"\n{e}")
+        wait_for_enter("\nPress Enter to exit...")
+        sys.exit(1)
     except Exception as e:
         import traceback
         traceback.print_exc()
         error_reports.report(e, VERSION, crash=True)
-        input("\nAn error occurred (see above). Press Enter to exit...")
+        wait_for_enter("\nAn error occurred (see above). Press Enter to exit...")
