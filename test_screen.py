@@ -135,6 +135,11 @@ class Smith(unittest.TestCase):
     def test_one_wrong_high_reading_does_not_become_the_maximum(self):
         self.assertEqual(self.play(500000, 500000, 990000, 400000, 400000), 0)
 
+    def test_limit_from_the_config(self):
+        with mock.patch.object(bot, "HP_LOW_THRESHOLD_PCT", 70):
+            self.assertEqual(self.play(900000, 900000, 600000, 600000), 1)
+        self.assertEqual(self.play(900000, 900000, 600000, 600000), 0)
+
     def test_unreadable_frames_are_skipped(self):
         self.assertEqual(self.play(None, 900000, None, 900000, 300000, None, 300000), 1)
 

@@ -54,6 +54,12 @@ class Settings(unittest.TestCase):
         self.assertIn("list", self.problem({"tap_points": 5}))
         self.assertIn("two numbers", self.problem({"tap_points": [[True, 1]]}))
 
+    def test_smith(self):
+        self.assertIn("1 to 99", self.problem({"smith_below_percent": 0}))
+        self.assertIn("1 to 99", self.problem({"smith_below_percent": "45"}))
+        self.assertIn("smith_point", self.problem({"smith_point": [440]}))
+        self.assertEqual(self.load({"smith_below_percent": 60}), {"smith_below_percent": 60})
+
     def test_features(self):
         self.assertEqual(self.load({"features": {"chest": False}})["features"], {"chest": False})
         self.assertIn("unknown feature", self.problem({"features": {"chests": False}}))

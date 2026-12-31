@@ -17,6 +17,8 @@
   ],
   "diamond_hero_name": "Pure Wizard",
   "diamond_hero_point": [372, 276],
+  "smith_point": [440, 168],
+  "smith_below_percent": 45,
   "features": {
     "smith": true,
     "chest": true,

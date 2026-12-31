@@ -259,6 +259,7 @@ HEROES_PANEL_CLOSE = None
 def use_settings(cfg):
     """Takes over what config.json and the command line say. Must run before anything else."""
     global ADB, LDCONSOLE, INSTANCE_NAME, TAP_POINTS_BASE, FEATURES, DIAMOND_HERO_BASE, DIAMOND_HERO_NAME
+    global SMITH_TAP_POINT_BASE, HP_LOW_THRESHOLD_PCT
     folder = settings.find_ldplayer(cfg.get("ldplayer_dir"))
     ADB = os.path.join(folder, "adb.exe")
     LDCONSOLE = os.path.join(folder, "ldconsole.exe")
@@ -268,6 +269,9 @@ def use_settings(cfg):
     if cfg.get("diamond_hero_point"):
         DIAMOND_HERO_BASE = tuple(cfg["diamond_hero_point"])
         DIAMOND_HERO_NAME = cfg.get("diamond_hero_name", "hero")
+    if cfg.get("smith_point"):
+        SMITH_TAP_POINT_BASE = tuple(cfg["smith_point"])
+    HP_LOW_THRESHOLD_PCT = cfg.get("smith_below_percent", HP_LOW_THRESHOLD_PCT)
     FEATURES = {**settings.FEATURES, **cfg.get("features", {})}
 
 
@@ -781,7 +785,7 @@ def maybe_use_smith():
     so a single bad OCR frame can't trigger it by mistake. New "max HP"
     values are likewise only trusted once seen twice in a row - otherwise
     a single misread digit (e.g. reading a stray high value) could
-    permanently inflate the ceiling and make the real 45% threshold
+    permanently inflate the ceiling and make the real threshold
     unreachable. Never taps Smith while HP is healthy, so his cooldown is
     ready when actually needed."""
     global _hp_running_max, _hp_pending_max, _low_hp_streak

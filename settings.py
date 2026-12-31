@@ -8,7 +8,8 @@ from error_reports import SetupError
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 WIDTH, HEIGHT = 1280, 720  # every point in config.json is for this screen size
-KEYS = {"instance_name", "ldplayer_dir", "tap_points", "features", "diamond_hero_name", "diamond_hero_point"}
+KEYS = {"instance_name", "ldplayer_dir", "tap_points", "features", "diamond_hero_name", "diamond_hero_point",
+        "smith_point", "smith_below_percent"}
 FEATURES = {"smith": True, "chest": True, "diamond_game": True, "diamond_upgrade": True}
 
 LDPLAYER_CANDIDATES = [
@@ -69,8 +70,12 @@ def check(cfg):
         raise SetupError("config.json: tap_points must be a list like [[452, 364], [372, 364]].")
     for i, p in enumerate(points, 1):
         check_point(f"point {i} in tap_points", p)
-    if "diamond_hero_point" in cfg:
-        check_point("diamond_hero_point", cfg["diamond_hero_point"])
+    for key in ("diamond_hero_point", "smith_point"):
+        if key in cfg:
+            check_point(key, cfg[key])
+    percent = cfg.get("smith_below_percent", 45)
+    if not (_number(percent) and 1 <= percent <= 99):
+        raise SetupError("config.json: smith_below_percent must be a number from 1 to 99.")
     features = cfg.get("features", {})
     if not isinstance(features, dict):
         raise SetupError("config.json: features must look like {\"chest\": true, \"smith\": false}.")
