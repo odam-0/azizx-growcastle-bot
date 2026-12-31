@@ -27,6 +27,7 @@ def command_line(argv=None):
     ap.add_argument("--instance", help="LDPlayer instance name (overrides config.json)")
     ap.add_argument("--ldplayer", help="LDPlayer install folder (overrides config.json)")
     ap.add_argument("--list", action="store_true", help="print LDPlayer instance names and exit")
+    ap.add_argument("--pick", action="store_true", help="click the hero positions on a screenshot and save them to config.json")
     ap.add_argument("--reports", choices=["on", "off"], help="send error reports to the author (see PRIVACY.md), then exit")
     return ap.parse_args(argv)
 

@@ -61,6 +61,7 @@ import threading
 from PIL import Image
 
 import error_reports
+import pick_points
 import settings
 from session import Session
 
@@ -1218,8 +1219,14 @@ def start(argv=None):
     if args.list:
         list_instances()
         return
-    error_reports.ask_once()
     log_to_console()
+    if args.pick:
+        setup_device()
+        print("Open your castle in the game, then click the heroes in the window.")
+        points = pick_points.run(get_screenshot_image, TAP_POINTS_BASE)
+        print(f"Saved {len(points)} points to config.json." if points else "Nothing was changed.")
+        return
+    error_reports.ask_once()
     main()
 
 
