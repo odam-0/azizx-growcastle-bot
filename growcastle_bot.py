@@ -386,11 +386,7 @@ def setup_device():
     """Resolves INSTANCE_NAME to a live ADB serial, detects its real
     screen resolution, and scales every calibrated tap/pixel coordinate
     to match. Must run once before any adb()/tap() call."""
-    global DEVICE, TAP_POINTS, BATTLE_BUTTON, WAVE_BAR_PIXEL, EXIT_BTN_PIXEL
-    global CONTINUE_BTN, CLOSE_BUTTONS, DIAMOND_START_BTN, DIAMOND_CUPS
-    global SMITH_TAP_POINT, WIDTH, HEIGHT, TRY_AGAIN_TOAST_CLOSE
-    global DIAMOND_MAX_REGION, PURE_WIZARD_TAP, LV_UP_BUTTON, HERO_CARD_CLOSE, HEROES_PANEL_CLOSE
-
+    global DEVICE
     index = _find_ldplayer_index(INSTANCE_NAME)
     _ensure_ldplayer_running(index)
     DEVICE = _resolve_adb_serial(index)
@@ -401,7 +397,16 @@ def setup_device():
     m = re.search(r"(\d+)x(\d+)", r.stdout)
     if not m:
         raise RuntimeError(f"Could not read the screen size: {r.stdout!r}")
-    width, height = int(m.group(1)), int(m.group(2))
+    scale_to(int(m.group(1)), int(m.group(2)))
+
+
+def scale_to(width, height):
+    """Turns every calibrated _BASE coordinate into one for this screen size."""
+    global TAP_POINTS, BATTLE_BUTTON, WAVE_BAR_PIXEL, EXIT_BTN_PIXEL
+    global CONTINUE_BTN, CLOSE_BUTTONS, DIAMOND_START_BTN, DIAMOND_CUPS
+    global SMITH_TAP_POINT, WIDTH, HEIGHT, TRY_AGAIN_TOAST_CLOSE
+    global DIAMOND_MAX_REGION, PURE_WIZARD_TAP, LV_UP_BUTTON, HERO_CARD_CLOSE, HEROES_PANEL_CLOSE
+
     WIDTH, HEIGHT = width, height
     sx, sy = width / CALIBRATED_WIDTH, height / CALIBRATED_HEIGHT
     print(f"[INFO] Screen size: {width}x{height} (calibrated {CALIBRATED_WIDTH}x{CALIBRATED_HEIGHT}, scale {sx:.3f}x{sy:.3f})")
